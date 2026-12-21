@@ -109,11 +109,12 @@ export async function installVerifiedProductionBinding(home,username,password,bi
 export function openWorkbenchApi(home,options) {
   const config=validate(options)
   async function post(name,body,token) {
+    const params=name==='GetYouTubeCollectorManifest'?{...body,...catalogCapabilities}:body
     let response
     try {
       response=await fetch(config.endpoint,{method:'POST',redirect:'error',cache:'no-store',
         signal:AbortSignal.timeout(handleOperations.has(name)?8000:45000),headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
-        body:JSON.stringify({...body,action:'contentWorkbench'+name})})
+        body:JSON.stringify({...params,action:'contentWorkbench'+name})})
     } catch {throw failure('WORKBENCH_UNAVAILABLE','暂时无法连接已配置的工作台')}
     let data
     try {data=await response.json()} catch {throw failure('WORKBENCH_RESPONSE_INVALID','工作台响应格式无效')}
