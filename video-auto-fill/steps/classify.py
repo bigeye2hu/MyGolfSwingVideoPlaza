@@ -72,7 +72,8 @@ def match_category(title: str, description: str, categories_data: dict, allow_cr
     返回 (category_id, notification_message)
     """
     # ── 阶段1：一级分类 ──
-    parent_result = call_llm(_build_parent_prompt(title, description, categories_data, summary, examples))
+    parent_result = call_llm(_build_parent_prompt(title, description, categories_data, summary, examples),
+                             receipt=trace.setdefault("parentResponse", {}) if trace is not None else None)
     if trace is not None:
         trace.update(parentRaw=parent_result, promptVersion=PROMPT_VERSION)
     if parent_result:
@@ -102,7 +103,8 @@ def match_category(title: str, description: str, categories_data: dict, allow_cr
     print(f"    ✅ 一级分类: {parent_name} ({parent_id})")
 
     # ── 阶段2：二级分类 ──
-    child_result = call_llm(_build_child_prompt(title, description, parent_id, categories_data, summary, examples))
+    child_result = call_llm(_build_child_prompt(title, description, parent_id, categories_data, summary, examples),
+                            receipt=trace.setdefault("childResponse", {}) if trace is not None else None)
     if trace is not None:
         trace["childRaw"] = child_result
     if not child_result:
