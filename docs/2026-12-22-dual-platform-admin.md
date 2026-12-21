@@ -9,3 +9,10 @@
 验证：`python3 -B -m unittest discover -s tests`；`node --test tests/admin-dual-platform.test.cjs`（本机 jsdom 夹具，测试不访问生产）。使用合成数据在 1440px 和 390px 浏览器视口验证两页，无整页水平溢出；表格内部可横向滚动。
 
 静态上线文件仅为 `index.html`、`daily-automation.js`、`daily-automation.css`、`content-workbench.js`、`content-workbench.html`。先比对服务器文件哈希与基线，备份到非公开目录，再替换脚本、样式和页面。回退时恢复这五个备份文件。生产切换的实际时间、备份位置与验收哈希以部署记录为准。
+
+## 部署回执（北京时间 2026-12-22）
+
+- 页面代码：`90a1ef2`（`codex/dual-platform-admin`）。
+- 备份路径：`/opt/admin-server-backups/20261222-dual-platform-90a1ef2/previous`。
+- 两个正式入口（`/plaza/`、9527）读取上述五个文件，HTTP 成功且 SHA-256 均与提交一致。未执行在线采集、云函数部署、发布或撤销操作。
+- DOM 夹具 4 项及仓库检查 8 项通过；浏览器桌面和窄屏验收使用合成数据，不代表生产登录后真实任务状态已逐条验收。
