@@ -60,7 +60,44 @@ a.tab-btn { display: inline-flex; align-items: center; }
 /* ---- Table ---- */
 .table-wrap { overflow-x: auto; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.video-table { min-width: 1880px; }
+.video-table { min-width: 1100px; }
+.video-table .video-tech { display:none; }
+.video-table.show-technical { min-width:1880px; }
+.video-table.show-technical .video-tech { display:table-cell; }
+#panel-videos .cell-title { min-width:220px; max-width:390px; }
+#panel-videos .cell-category { min-width:135px; white-space:normal; }
+#panel-videos .score-cell { min-width:104px; }
+#panel-videos .score-sub { max-width:145px; white-space:normal; }
+#panel-videos .cell-thumb { width:82px; height:50px; vertical-align:middle; }
+.video-heading-actions,.video-filter-row,.video-platform-tabs {display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
+.video-inventory {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--border);background:white;border-radius:8px;margin-bottom:16px;}
+.video-inventory button {border:0;border-right:1px solid var(--border);border-bottom:3px solid transparent;background:white;text-align:left;padding:13px 16px;cursor:pointer;color:var(--text);min-width:0;}
+.video-inventory button:first-child {border-radius:8px 0 0 8px;}
+.video-inventory button:last-child {border-right:0;border-radius:0 8px 8px 0;}
+.video-inventory button[aria-pressed=true] {border-bottom-color:var(--primary);background:#f0f7ff;}
+.video-inventory button:hover {background:#f5f7fa;}
+.inventory-name {font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;}
+.video-inventory strong {display:block;font-size:23px;line-height:1.4;font-variant-numeric:tabular-nums;}
+.video-inventory small {display:block;font-size:12px;color:#59616b;overflow-wrap:anywhere;}
+.platform-dot {display:inline-block;width:8px;height:8px;background:#8a94a1;border-radius:50%;flex:none;}
+.platform-dot.douyin {background:#252932;}
+.platform-dot.youtube {background:#c62637;}
+.video-filter-row {margin:12px 0;}
+.video-filter-row input[type=search] {flex:1;min-width:200px;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font:inherit;font-size:13px;}
+.video-filter-row select {max-width:220px;}
+.video-pager {flex-wrap:wrap;}
+.inventory-flag {display:inline-flex;padding:2px 7px;border-radius:4px;background:#eef1f4;color:#54616d;font-size:12px;font-weight:600;}
+.inventory-flag.published {background:#e6f4ec;color:#20724c;}
+.inventory-flag.processing {background:#e8f2ff;color:#245b9a;}
+.inventory-flag.attention {background:#fff1dc;color:#995916;}
+.inventory-flag.offline {background:#fbe8e8;color:#a23b3b;}
+.video-subline {display:block;font-size:11px;color:#68717b;white-space:normal;margin-top:3px;max-width:230px;overflow-wrap:anywhere;}
+.video-maintenance {position:relative;}
+.video-maintenance summary {cursor:pointer;padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:white;font-size:13px;white-space:nowrap;}
+.video-maintenance-menu {position:absolute;right:0;top:100%;z-index:4;display:grid;gap:6px;min-width:190px;padding:8px;background:white;border:1px solid var(--border);box-shadow:var(--shadow);border-radius:6px;}
+.video-maintenance-menu button {justify-content:flex-start;white-space:nowrap;}
+@media(max-width:720px){.video-inventory{grid-template-columns:repeat(2,minmax(0,1fr));}.video-inventory button:nth-child(2){border-right:0;}.video-inventory button{border-radius:0!important;padding:11px;}.video-inventory button:nth-child(-n+2){border-bottom-color:var(--border);}.video-inventory button[aria-pressed=true]{border-bottom-color:var(--primary);}.video-filter-row select{max-width:100%;flex:1 1 40%;}.video-filter-row input[type=search]{flex:1 0 100%;min-width:0;}.video-maintenance-menu{left:0;right:auto;}}
+@media(max-width:560px){.header{height:auto;min-height:56px;padding:8px 12px;gap:8px}.header h1{font-size:14px;min-width:0}.header .user-info{flex:none;gap:5px;font-size:12px}.admin-ui-version{font-size:10px;padding:1px 5px}.content,.tab-panel{min-width:0;max-width:100%}}
 th, td { padding: 10px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
 th { background: #fafafa; font-weight: 600; color: var(--text-secondary); font-size: 13px; }
 tr:last-child td { border-bottom: none; }
@@ -280,7 +317,7 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
 <!-- ====== Main App ====== -->
 <div class="app" id="app">
   <div class="header">
-    <h1>🏌️ 挥呗视频广场 · 管理后台 <span class="admin-ui-version">UI v6.3</span></h1>
+    <h1>🏌️ 挥呗视频广场 · 管理后台 <span class="admin-ui-version">UI v6.4</span></h1>
     <div class="user-info">
       <span>管理员</span>
       <button class="btn btn-sm" onclick="doLogout()">退出</button>
@@ -289,6 +326,7 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
 
   <div class="tabs">
     <button class="tab-btn active" data-tab="videos" onclick="switchTab('videos')">📹 视频管理</button>
+    <button class="tab-btn" data-tab="daemon" onclick="switchTab('daemon');onDaemonTabEnter()">🤖 自动化</button>
     <button class="tab-btn" data-tab="questions" onclick="switchTab('questions');loadQuestions()">❓ 问题</button>
     <button class="tab-btn" data-tab="coaches" onclick="switchTab('coaches')">🪪 教练资料</button>
     <button class="tab-btn" data-tab="content-staff" onclick="contentStaffAdmin.load()">内容人员</button>
@@ -299,7 +337,6 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
     <button class="tab-btn" data-tab="health" onclick="switchTab('health');loadHealthReport()">📊 数据监控</button>
     <button class="tab-btn" data-tab="analytics" onclick="switchTab('analytics');loadAnalyticsDashboard()">📈 用户跟踪</button>
     <button class="tab-btn" data-tab="updates" onclick="switchTab('updates');loadAppUpdatePolicy()">⬆️ 版本更新</button>
-    <button class="tab-btn" data-tab="daemon" onclick="switchTab('daemon');onDaemonTabEnter()">🤖 自动化</button>
     <a class="tab-btn" href="track-style-config.html">🎨 轨迹配置</a>
   </div>
 
@@ -320,8 +357,30 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
     <!-- Videos -->
     <div class="tab-panel active" id="panel-videos">
       <div class="toolbar">
-        <h2>视频列表</h2>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <h2>视频管理</h2>
+        <div class="video-heading-actions">
+          <button class="btn btn-sm" type="button" onclick="switchTab('daemon');onDaemonTabEnter()">采集自动化 ↗</button>
+          <button class="btn btn-sm" type="button" onclick="loadVideos()">刷新库存</button>
+          <details class="video-maintenance"><summary>维护工具</summary><div class="video-maintenance-menu">
+          <button class="btn btn-sm" onclick="doMigration()" id="migrateBtn">数据迁移</button>
+          <button class="btn btn-sm" onclick="doBackfillVodFileIds()" id="backfillBtn">回填 VOD FileID</button>
+          <button class="btn btn-sm" onclick="doBatchFillCovers()" id="fillCoversBtn">补填封面</button>
+          <button class="btn btn-sm" onclick="doRebuildSearchIndex()" id="rebuildBtn">重建搜索索引</button>
+          </div></details>
+          <button class="btn btn-primary" onclick="openUploadVideoModal()">上传新视频</button>
+          <button class="btn btn-sm" onclick="openVideoModal()">+ 添加视频</button>
+        </div>
+      </div>
+      <div id="videoInventory" class="video-inventory" aria-label="按平台筛选库存"></div>
+      <div class="video-filter-row" aria-label="视频筛选">
+          <input id="videoSearch" type="search" placeholder="搜索标题、作者、视频 ID 或 FileID" aria-label="搜索视频" oninput="changeVideoFilters()">
+          <select id="videoCoachFilter" class="toolbar-select" aria-label="作者筛选" onchange="changeVideoFilters()"><option value="">全部作者</option></select>
+          <select id="videoStateFilter" class="toolbar-select" aria-label="发布状态筛选" onchange="changeVideoFilters()">
+            <option value="">全部状态</option><option value="published">App 已公开</option><option value="processing">自动处理中</option><option value="attention">需处理</option><option value="private">未公开</option><option value="offline">已下架 / 不采用</option>
+          </select>
+          <select id="videoRangeFilter" class="toolbar-select" aria-label="添加日期筛选" onchange="changeVideoFilters()">
+            <option value="">全部日期</option><option value="today">今日添加</option><option value="7d">近 7 天添加</option>
+          </select>
           <select id="videoSortBy" class="toolbar-select" aria-label="视频排序字段" onchange="changeVideoSort()">
             <option value="addedAt">按添加时间</option>
             <option value="publishTime">按发布时间</option>
@@ -333,13 +392,8 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
             <option value="desc">最新在前</option>
             <option value="asc">最早在前</option>
           </select>
-          <button class="btn btn-sm" style="background:var(--warning);color:#fff" onclick="doMigration()" id="migrateBtn">📦 数据迁移</button>
-          <button class="btn btn-sm" style="background:#8b5cf6;color:#fff" onclick="doBackfillVodFileIds()" id="backfillBtn">🔗 回填VOD FileID</button>
-          <button class="btn btn-sm" style="background:#06b6d4;color:#fff" onclick="doBatchFillCovers()" id="fillCoversBtn">🖼️ 补填封面</button>
-          <button class="btn btn-success" onclick="doRebuildSearchIndex()" id="rebuildBtn">🔄 重建搜索索引</button>
-          <button class="btn btn-primary" onclick="openUploadVideoModal()">⬆️ 上传新视频</button>
-          <button class="btn btn-primary" onclick="openVideoModal()">+ 添加视频</button>
-        </div>
+          <button class="btn btn-sm" type="button" onclick="resetVideoFilters()">清除筛选</button>
+          <label class="form-hint"><input type="checkbox" id="videoTechnical" onchange="toggleVideoTechnical(this.checked)"> 技术字段</label>
       </div>
       <div class="batch-bar" id="batchBar">
         <span>已选 <span class="count" id="batchCount">0</span> 项</span>
@@ -354,9 +408,9 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
       <div class="table-wrap">
         <table class="video-table">
           <thead><tr>
-            <th><input type="checkbox" class="select-all" aria-label="选择本页视频" onchange="toggleSelectAll(this.checked)"></th><th>#</th><th>封面</th><th>标题</th><th>VOD FileID</th><th>内容来源</th><th>平台来源</th><th>评分</th><th>分类</th><th>教练</th><th>标签</th><th>添加方式</th><th>分类命中</th><th id="videoDateHeader">添加日期</th><th>播放</th><th>操作</th>
+            <th><input type="checkbox" class="select-all" aria-label="选择本页视频" onchange="toggleSelectAll(this.checked)"></th><th class="video-tech">#</th><th>封面</th><th>标题</th><th class="video-tech">VOD FileID</th><th class="video-tech">内容来源</th><th>平台来源</th><th>发布 / 素材</th><th>评分</th><th>分类</th><th>教练</th><th class="video-tech">标签</th><th class="video-tech">添加方式</th><th class="video-tech">分类命中</th><th id="videoDateHeader">添加日期</th><th>播放</th><th>操作</th>
           </tr></thead>
-          <tbody id="videoTableBody"><tr><td colspan="16" class="empty-state">加载中...</td></tr></tbody>
+          <tbody id="videoTableBody"><tr><td colspan="17" class="empty-state">加载中...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -640,9 +694,10 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
     <div class="tab-panel" id="panel-daemon">
       <div class="toolbar"><h2>采集自动化</h2></div>
       <div id="daily-plan-admin"></div>
-      <section class="daily-channels"><h3>YouTube 频道与任务</h3>
+      <section class="daily-channels"><h3>平台频道与采集任务</h3>
         <div id="daily-channels-admin"></div>
-        <button type="button" class="btn btn-sm" onclick="switchTab('coaches');loadCoaches()">管理教练与频道</button>
+        <div class="daily-channel-links"><button type="button" class="btn btn-sm" onclick="switchTab('coaches');loadCoaches()">管理教练与频道</button>
+        <button type="button" class="btn btn-sm" data-cs="open">打开内容工作台</button></div>
       </section>
     </div>
 
@@ -759,6 +814,8 @@ async function doLogin() {
 
 function doLogout() {
   if (window.contentStaffAdmin) void window.contentStaffAdmin.logout();
+  document.getElementById('daily-plan-admin').replaceChildren();
+  document.getElementById('daily-channels-admin').replaceChildren();
   videoLoadId++;
   videoListReady = false;
   videoPage = 1;
@@ -852,17 +909,19 @@ const videoPageSize = 50;
 let videoPage = 1;
 let videoLoadId = 0;
 let videoListReady = false;
+let videoPlatformFilter = '';
 
 async function loadVideos() {
   const loadId = ++videoLoadId;
   const info = document.getElementById('videoPageInfo');
   const tbody = document.getElementById('videoTableBody');
   videoListReady = false;
+  document.getElementById('videoInventory').innerHTML = '<span class="form-hint" style="padding:12px">正在读取完整库存…</span>';
   clearSelection();
   document.getElementById('videoPrevPage').disabled = true;
   document.getElementById('videoNextPage').disabled = true;
   info.textContent = '加载中…';
-  tbody.innerHTML = '<tr><td colspan="16" class="empty-state">正在加载视频…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="17" class="empty-state">正在加载视频…</td></tr>';
   try {
     // Load in batches from the paginated API. Its legacy time order mixes date types.
     // If a concurrent insert/delete shifts the offsets, retry before displaying a partial list.
@@ -884,6 +943,7 @@ async function loadVideos() {
       if (rows.size === total) {
         allVideos = [...rows.values()];
         videoListReady = true;
+        renderVideoCoachFilter();
         renderVideos();
         return;
       }
@@ -893,7 +953,8 @@ async function loadVideos() {
     if (loadId !== videoLoadId) return;
     allVideos = [];
     info.textContent = '加载失败';
-    tbody.innerHTML = `<tr><td colspan="16" class="empty-state">${esc(e.message)} <button class="btn btn-sm" onclick="loadVideos()">重新加载</button></td></tr>`;
+    document.getElementById('videoInventory').innerHTML = '<span class="form-hint" style="padding:12px">库存未读取成功</span>';
+    tbody.innerHTML = `<tr><td colspan="17" class="empty-state">${esc(e.message)} <button class="btn btn-sm" onclick="loadVideos()">重新加载</button></td></tr>`;
   }
 }
 
@@ -955,34 +1016,107 @@ function videoPlatformLabel(video) {
   } catch (_) { /* Older records may not have an original video URL. */ }
   return evidence.size === 1 ? labels.get([...evidence][0]) || '待核对' : '待核对';
 }
-function privateDraftPreview(video) {
-  if (video.youtubeImport?.privateReviewOnly !== true || video.workflowStatus !== 'pending_review' ||
-      video.isAuthorized !== false || video.deleted || videoPlatformLabel(video) !== 'YouTube') return '';
-  let status = '';
-  if (video.mediaIntegrityStatus === 'failed') status = '素材核验失败';
-  else if (!video.vodFileId || !video.vodURL) status = '等待可播放素材';
-  else if (video.mediaIntegrityStatus !== 'verified') status = '素材核验中';
-  return status ? `<span class="cell-draft-status">待审核 · ${status}</span>` :
-    `<button type="button" class="btn btn-sm" data-cs="preview-draft" data-id="${esc(video.videoId)}">待审核 · 预览</button>`;
+function inventoryPlatform(video) {
+  return {'抖音':'douyin','YouTube':'youtube'}[videoPlatformLabel(video)] || 'unknown';
+}
+// Mirror the public API visibility predicate; publication and playability are separate.
+function inventoryPublic(video) {
+  const excluded = ['hidden','rejected','blocked','removed'];
+  return video.deleted !== true && video.blocked !== true && video.isBlocked !== true &&
+    !['deleted','blocked','hidden','removed','rejected','offline','unpublished'].includes(video.status) &&
+    !['blocked','rejected'].includes(video.moderationStatus) && video.isAuthorized === true &&
+    !video.youtubeImport?.privateReviewOnly && !['restricted','expired'].includes(video.rightsStatus) &&
+    !excluded.includes(video.qualityStatus) && !excluded.includes(video.qualityReview?.status) &&
+    !excluded.includes(video.contentMetadata?.reviewStatus);
+}
+function inventoryState(v) {
+  const media = v.mediaVerification?.status || v.mediaIntegrityStatus;
+  const classification = v.youtubeClassificationStatus;
+  if (inventoryPublic(v)) return {key:'published',label:'App 已公开',note:media==='failed'?'素材异常':media==='verified'?'素材已校验':'素材检查记录待核对'};
+  if (v.deleted || v.blocked || v.isBlocked || ['offline','rejected','blocked','hidden','removed','deleted'].includes(v.status) ||
+    ['offline','rejected'].includes(v.workflowStatus) || ['blocked','rejected'].includes(v.moderationStatus)) return {key:'offline',label:'已下架 / 不采用',note:v.offlineReason||''};
+  if (media==='failed' || classification==='needs_review' || v.publicationIssue ||
+    ['hidden','blocked','rejected','removed'].includes(v.qualityStatus)) return {key:'attention',label:'需处理',note:v.publicationIssue || (media==='failed'?'素材检查失败':classification==='needs_review'?'分类待核对':'质量或发布异常')};
+  if (['pending','processing'].includes(media) || classification==='pending') return {key:'processing',label:'自动处理中',note:['pending','processing'].includes(media)?'素材检查中':'AI 分类中'};
+  return {key:'private',label:'未公开',note:v.youtubeImport?.privateReviewOnly?'组织内作品':'草稿 / 待处理'};
+}
+function beijingDayStart(now=Date.now()) {
+  const day=86400000,offset=8*3600000;
+  return Math.floor((now+offset)/day)*day-offset;
+}
+function changeVideoFilters(platform) {
+  if (typeof platform==='string') videoPlatformFilter=platform;
+  videoPage=1;
+  clearSelection();
+  renderVideos();
+}
+function resetVideoFilters() {
+  for(const id of ['videoSearch','videoCoachFilter','videoStateFilter','videoRangeFilter']) document.getElementById(id).value='';
+  changeVideoFilters('');
+}
+function toggleVideoTechnical(checked) {
+  document.querySelector('.video-table').classList.toggle('show-technical',checked);
+}
+function renderVideoCoachFilter() {
+  const select=document.getElementById('videoCoachFilter'),selected=select.value;
+  const names=new Map(allCoaches.map(c=>[c.id,c.name||c.id]));
+  for(const v of allVideos) if(v.coachId&&!names.has(v.coachId))names.set(v.coachId,v.coachId);
+  select.innerHTML='<option value="">全部作者</option>'+[...names].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'zh-CN')).map(([id,name])=>`<option value="${esc(id)}">${esc(name)}</option>`).join('');
+  if(names.has(selected))select.value=selected;
+}
+function updateVideoInventory() {
+  const start=beijingDayStart();
+  const counts={'':{total:0,published:0,today:0},douyin:{total:0,published:0,today:0},youtube:{total:0,published:0,today:0},unknown:{total:0,published:0,today:0}};
+  for(const v of allVideos) for(const key of ['',inventoryPlatform(v)]) {
+    counts[key].total++;
+    if(inventoryPublic(v))counts[key].published++;
+    if((videoTime(v.addedAt)??-Infinity)>=start)counts[key].today++;
+  }
+  document.getElementById('videoInventory').innerHTML=[['','全部作品'],['douyin','抖音'],['youtube','YouTube'],['unknown','其他 / 待核对']].map(([key,label])=>{
+    const n=counts[key];
+    return `<button type="button" data-inventory-platform="${key}" onclick="changeVideoFilters('${key}')" aria-pressed="${videoPlatformFilter===key}"><span class="inventory-name"><span class="platform-dot ${key}"></span>${label}</span><strong>${n.total.toLocaleString('zh-CN')}</strong><small>公开 ${n.published} · 今日新增 ${n.today}</small></button>`;
+  }).join('');
+}
+function filteredVideos() {
+  const q=document.getElementById('videoSearch').value.trim().toLocaleLowerCase();
+  const coach=document.getElementById('videoCoachFilter').value,status=document.getElementById('videoStateFilter').value;
+  const range=document.getElementById('videoRangeFilter').value,threshold=range?beijingDayStart()-(range==='7d'?6*86400000:0):null;
+  const names=new Map(allCoaches.map(c=>[c.id,c.name]));
+  return allVideos.filter(v=>{
+    if(videoPlatformFilter&&inventoryPlatform(v)!==videoPlatformFilter)return false;
+    if(coach&&v.coachId!==coach)return false;
+    if(status&&inventoryState(v).key!==status&&!(status==='attention'&&(v.mediaVerification?.status||v.mediaIntegrityStatus)==='failed'))return false;
+    if(threshold!=null&&(videoTime(v.addedAt)??-Infinity)<threshold)return false;
+    return !q||[v.title,v.coachId,names.get(v.coachId),v.videoId,v.sourceVideoId,v.sourceAwemeId,v.vodFileId].some(x=>String(x??'').toLocaleLowerCase().includes(q));
+  });
+}
+function videoPlatformCell(v) {
+  const platform=inventoryPlatform(v);
+  const kind=v.youtubeImport?.kind||v.sourceKind;
+  const label=platform==='youtube'?(kind==='shorts'||/youtube\.com\/shorts\//.test(v.sourceURL||'')?'Shorts':kind==='videos'?'普通视频':'YouTube 作品'):'';
+  return `<span class="inventory-name"><span class="platform-dot ${platform}"></span>${esc(videoPlatformLabel(v))}</span>${label?`<small class="video-subline">${esc(label)}</small>`:''}`;
 }
 function renderVideos() {
   if (!videoListReady) return;
+  updateVideoInventory();
+  const visible=filteredVideos();
   const tbody = document.getElementById('videoTableBody');
   const field = document.getElementById('videoSortBy').value;
   const direction = document.getElementById('videoSortDirection').value === 'asc' ? 1 : -1;
   const dateField = field === 'publishTime' ? 'publishTime' : 'addedAt';
   document.getElementById('videoDateHeader').textContent = dateField === 'publishTime' ? '发布日期' : '添加日期';
-  const pages = Math.max(1, Math.ceil(allVideos.length / videoPageSize));
+  const pages = Math.max(1, Math.ceil(visible.length / videoPageSize));
   videoPage = Math.max(1, Math.min(pages, videoPage));
   document.getElementById('videoPrevPage').disabled = videoPage <= 1;
   document.getElementById('videoNextPage').disabled = videoPage >= pages;
-  document.getElementById('videoPageInfo').textContent = `第 ${videoPage} / ${pages} 页，共 ${allVideos.length} 条`;
-  if (allVideos.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="16" class="empty-state">暂无视频，点击上方按钮添加</td></tr>';
+  document.getElementById('videoPageInfo').textContent = `第 ${videoPage} / ${pages} 页 · 匹配 ${visible.length} / 库存 ${allVideos.length} 条`;
+  if (visible.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="17" class="empty-state">没有匹配的视频 <button class="btn btn-sm" onclick="resetVideoFilters()">清除筛选</button></td></tr>';
+    updateBatchBar();
     return;
   }
   const SOURCE_LABELS = { official: '<span class="tag" style="background:#dbeafe;color:#2563eb">官方</span>', curated: '<span class="tag" style="background:#d1fae5;color:#059669">精选</span>', discovered: '<span class="tag" style="background:#fef3c7;color:#d97706">发现</span>' };
-  allVideos.sort((a, b) => {
+  visible.sort((a, b) => {
     const x = videoSortValue(a, field);
     const y = videoSortValue(b, field);
     if (x !== y) {
@@ -999,7 +1133,7 @@ function renderVideos() {
     return String(a._id || a.videoId).localeCompare(String(b._id || b.videoId));
   });
   const offset = (videoPage - 1) * videoPageSize;
-  tbody.innerHTML = allVideos.slice(offset, offset + videoPageSize).map((v, idx) => {
+  tbody.innerHTML = visible.slice(offset, offset + videoPageSize).map((v, idx) => {
     const cat = allCategories.find(c => c.id === v.categoryId);
     const parentCat = cat && cat.parentId ? allCategories.find(c => c.id === cat.parentId) : null;
     const catDisplay = cat ? (parentCat ? `${esc(parentCat.name)} › ${esc(cat.name)}` : esc(cat.name)) : (v.categoryId ? esc(v.categoryId) : '—');
@@ -1009,42 +1143,57 @@ function renderVideos() {
     const sourceLabel = SOURCE_LABELS[v.sourceType] || SOURCE_LABELS.curated;
     const scoreHtml = renderVideoScore(v);
     const checked = selectedVideoIds.has(v.videoId) ? 'checked' : '';
-    const date = videoTime(v[dateField]);
+    const date = videoTime(v[dateField]), state=inventoryState(v);
     return `<tr>
       <td><input type="checkbox" class="row-check" data-id="${esc(v.videoId)}" ${checked} onchange="onRowCheck(this)"></td>
-      <td style="color:var(--text-secondary);font-size:12px">${offset + idx + 1}</td>
+      <td class="video-tech" style="color:var(--text-secondary);font-size:12px">${offset + idx + 1}</td>
       <td>${thumb}</td>
       <td class="cell-title">${esc(v.title)}</td>
-      <td class="cell-fileid">${v.vodFileId ? `<span title="${esc(v.vodFileId)}" style="cursor:pointer;color:var(--text-secondary)" onclick="navigator.clipboard.writeText('${esc(v.vodFileId)}');toast('已复制 FileID')">…${esc(v.vodFileId.slice(-6))} 📋</span>` : '<span style="color:#ccc">—</span>'}</td>
-      <td>${sourceLabel}</td>
-      <td class="cell-platform">${videoPlatformLabel(v)}</td>
+      <td class="video-tech cell-fileid">${v.vodFileId ? `<button class="btn btn-sm" title="${esc(v.vodFileId)}" data-video-action="copy" data-id="${esc(v.videoId)}">…${esc(v.vodFileId.slice(-6))}</button>` : '<span style="color:#ccc">—</span>'}</td>
+      <td class="video-tech">${sourceLabel}</td>
+      <td class="cell-platform">${videoPlatformCell(v)}</td>
+      <td><span class="inventory-flag ${state.key}">${state.label}</span>${state.note?`<small class="video-subline">${esc(state.note)}</small>`:''}</td>
       <td class="score-cell">${scoreHtml}</td>
       <td class="cell-category" id="cat-cell-${esc(v.videoId)}"><span class="cat-editable" onclick="startInlineCategoryEdit('${esc(v.videoId)}')">${catDisplay}<span class="edit-icon">✏️</span></span></td>
       <td>${coach ? esc(coach.name) : (v.coachId ? esc(v.coachId) : '—')}</td>
-      <td><div class="cell-tags">${tags}</div></td>
-      <td>${(() => {
+      <td class="video-tech"><div class="cell-tags">${tags}</div></td>
+      <td class="video-tech">${(() => {
         const m = {'manual':{l:'手动',bg:'#e0e7ff',c:'#4338ca'},'manual-upload':{l:'手动上传',bg:'#ede9fe',c:'#6d28d9'},'xiaolongxia':{l:'小龙虾',bg:'#fce7f3',c:'#db2777'},'script-单链接':{l:'单链接',bg:'#dcfce7',c:'#16a34a'},'script-轮询':{l:'轮询',bg:'#fef3c7',c:'#d97706'},'script-自动化':{l:'自动化',bg:'#dbeafe',c:'#2563eb'}};
         const k = v.addedBy || 'manual';
         const s = m[k] || {l:k,bg:'#f3f4f6',c:'#6b7280'};
-        return `<span class="tag" style="background:${s.bg};color:${s.c}">${s.l}</span>`;
+        return `<span class="tag" style="background:${s.bg};color:${s.c}">${esc(s.l)}</span>`;
       })()}</td>
-      <td>${(() => {
+      <td class="video-tech">${(() => {
         const m = {'hit':{l:'命中',bg:'#dcfce7',c:'#16a34a'},'created':{l:'新建',bg:'#fef3c7',c:'#d97706'},'missed':{l:'未命中',bg:'#fee2e2',c:'#dc2626'},'manual':{l:'手动',bg:'#f3f4f6',c:'#6b7280'}};
         const k = v.classificationHit || 'manual';
         const s = m[k] || {l:k,bg:'#f3f4f6',c:'#6b7280'};
-        return `<span class="tag" style="background:${s.bg};color:${s.c}">${s.l}</span>`;
+        return `<span class="tag" style="background:${s.bg};color:${s.c}">${esc(s.l)}</span>`;
       })()}</td>
       <td>${date == null ? '—' : new Date(date).toLocaleString('zh-CN', {year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</td>
       <td>${v.stats?.views || 0}</td>
-      <td class="actions">
-        ${privateDraftPreview(v)}
-        <button class="btn btn-sm btn-primary" onclick="openVideoModal('${esc(v.videoId)}')">编辑</button>
-        <button class="btn btn-sm btn-danger" onclick="confirmDeleteVideo('${esc(v.videoId)}','${esc(v.title)}')">删除</button>
+      <td><div class="actions">
+        <button class="btn btn-sm" data-cs="preview-draft" data-id="${esc(v.videoId)}" title="打开工作台查看素材和发布状态">详情</button>
+        <button class="btn btn-sm btn-primary" data-video-action="edit" data-id="${esc(v.videoId)}">编辑</button>
+        <button class="btn btn-sm btn-danger" data-video-action="delete" data-id="${esc(v.videoId)}">删除</button>
+      </div>
       </td>
     </tr>`;
   }).join('');
   updateBatchBar();
 }
+
+document.getElementById('videoTableBody').addEventListener('click',async event=>{
+  const button=event.target.closest('[data-video-action]');
+  if(!button)return;
+  const video=allVideos.find(v=>v.videoId===button.dataset.id);
+  if(!video)return;
+  if(button.dataset.videoAction==='edit')openVideoModal(video.videoId);
+  if(button.dataset.videoAction==='delete')confirmDeleteVideo(video.videoId,video.title);
+  if(button.dataset.videoAction==='copy'){
+    try{await navigator.clipboard.writeText(video.vodFileId);toast('已复制 FileID');}
+    catch{toast('复制失败，请在详情页查看 FileID','error');}
+  }
+});
 
 function renderVideoScore(v) {
   const sortBy = document.getElementById('videoSortBy').value;
@@ -1678,6 +1827,8 @@ async function loadCoaches() {
     const data = await api('adminListCoaches');
     allCoaches = data.coaches || [];
     renderCoaches();
+    renderVideoCoachFilter();
+    renderVideos();
     renderAutomationChannels();
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -2226,6 +2377,7 @@ async function loadCategories() {
     }
     syncCategoryRankingForm(categoryRankingConfig);
     renderCategories(categoryRankingConfig);
+    renderVideos();
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -3434,12 +3586,16 @@ function esc(str) {
 // Daily automation uses the same owner session as the workbench.
 function renderAutomationChannels() {
   const target = document.getElementById('daily-channels-admin');
-  const partners = allCoaches.filter(coach => coach.externalLinks?.some(link => link.platform === 'youtube' && link.url));
-  target.innerHTML = partners.length ? partners.map(coach =>
-    '<div class="daily-channel"><span>' + esc(coach.name || coach.id) + '</span>' +
-    '<button class="btn btn-sm" type="button" data-cs="youtube-channel" data-id="' + esc(coach.id) + '">采集设置与任务</button></div>'
-  ).join('') : '<p class="form-hint">在教练资料中绑定想要跟踪的 YouTube 频道后，可在这里选择扫描普通视频或 Shorts。</p>';
+  if(!document.getElementById('panel-daemon').classList.contains('active'))return;
+  return window.huibeiDailyAutomation.mountChannels(target,allCoaches,
+    (action,params)=>window.contentStaffAdmin.request(action,params),({coach,platform})=>platform==='youtube'?
+    '<button class="btn btn-sm" type="button" data-cs="youtube-channel" data-id="'+esc(coach.id)+'">设置 / 任务</button>':
+    '<button class="btn btn-sm" type="button" data-edit-douyin="'+esc(coach.id)+'">配置</button>');
 }
+document.getElementById('daily-channels-admin').addEventListener('click',event=>{
+  const button=event.target.closest('[data-edit-douyin]');
+  if(button)openCoachModal(button.dataset.editDouyin);
+});
 function onDaemonTabEnter() {
   renderAutomationChannels();
   return window.huibeiDailyAutomation.mount(document.getElementById('daily-plan-admin'),
@@ -3448,8 +3604,8 @@ function onDaemonTabEnter() {
 </script>
 <script src="relationship-manager.js?v=20261003-roles"></script>
 <link rel="stylesheet" href="content-staff-admin.css?v=20261128-mobile">
-<link rel="stylesheet" href="daily-automation.css?v=20261220-daily">
-<script src="daily-automation.js?v=20261221-channel-sequence"></script>
+<link rel="stylesheet" href="daily-automation.css?v=20261222-dual-platform">
+<script src="daily-automation.js?v=20261222-dual-platform"></script>
 <script src="content-staff-admin.js?v=20261220-windows-pair"></script>
 </body>
 </html>

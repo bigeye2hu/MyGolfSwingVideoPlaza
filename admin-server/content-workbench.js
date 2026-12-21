@@ -541,13 +541,13 @@
   }
   async function renderAutomation(version) {
     if (!advanced() || version !== state.routeVersion) return;
-    const partners = coaches().filter(coach => youtubeChannelUrl(coach.externalLinks));
-    $('#page-content').innerHTML = pageHead('采集自动化', '按每日目标安排抖音和 YouTube 任务。') +
+    $('#page-content').innerHTML = pageHead('采集自动化', '') +
       '<div id="daily-plan-staff"></div>' +
-      `<section class="daily-channels"><h3>YouTube 频道与任务</h3>
-        ${partners.length ? partners.map(coach => `<div class="daily-channel"><span>${escape(coach.name || coach.id)}</span>${button('youtube-config', '采集设置与任务', `data-id="${attr(coach.id)}"`)}</div>`).join('') : '<p>请在作者资料中登记想要跟踪的 YouTube 频道。</p>'}
+      `<section class="daily-channels"><h3>平台频道与采集任务</h3><div id="daily-channels-staff"></div>
         <a class="button-link" href="#authors">管理作者与频道</a>
         <a class="button-link" href="#diagnostics">查看处理任务</a></section>`;
+    window.huibeiDailyAutomation.mountChannels($('#daily-channels-staff'),coaches(),api,({coach,platform})=>
+      platform==='youtube'?button('youtube-config','设置 / 任务',`data-id="${attr(coach.id)}"`):'<a class="button-link" href="#authors">配置</a>');
     await window.huibeiDailyAutomation.mount($('#daily-plan-staff'), api);
   }
   async function retryTask(id, element) {
@@ -753,7 +753,7 @@
         }
       }
     });
-    const states = {awaiting_verification:'待采集机核验', awaiting_rights:'等待授权', authorized:'已授权，待导入', draft_created:'已登记到视频管理'};
+    const states = {awaiting_verification:'来源待核验', awaiting_rights:'待处理许可', authorized:'等待下载 / 上传', draft_created:'已入库，发布见作品'};
     const selectionLabels = {manual:'手选', new:'新增', catalog:'频道目录'};
     function displayTasks(result) {
       const tasks = asArray(result.tasks);
@@ -766,7 +766,8 @@
         const original = catalog && /^[A-Za-z0-9_-]{11}$/.test(task.sourceVideoId) ?
           `<a href="https://www.youtube.com/watch?v=${attr(task.sourceVideoId)}" target="_blank" rel="noopener noreferrer">查看 YouTube 原作</a>` : '';
         return `<div class="task-row"><div><strong>${escape(task.title || task.sourceVideoId)}</strong>
-          <p class="hint">${task.kind === 'shorts' ? 'Shorts' : '普通视频'} · ${escape(sourceLabel || '来源待核对')} · ${escape(label)}</p></div>
+          <p class="hint">${task.kind === 'shorts' ? 'Shorts' : '普通视频'} · ${escape(sourceLabel || '来源待核对')} · ${escape(label)}${task.discoveryOwner==='linux'?' · Linux 目录':''}</p>
+          <p class="small muted">${escape(task.sourceVideoId||'')}${task.updatedAt?' · '+date(task.updatedAt):''}</p></div>
           ${task.state === 'draft_created' && task.resultVideoId ? button('open-video','查看作品',`data-id="${attr(task.resultVideoId)}"`) : original}</div>`;
       });
       const target = $('#youtube-tasks');

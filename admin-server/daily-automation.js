@@ -34,30 +34,30 @@
       escape(day.completed?.youtube ?? 0) + '</td><td>' + escape(day.shortfall ?? 0) + '</td><td>' +
       escape(noticeLabels[day.notice] || day.notice || '无需通知') + '</td></tr>').join('');
     return '<details><summary>最近结算记录</summary><table class="daily-table"><thead><tr><th>日期</th><th>目标</th>' +
-      '<th>抖音完成</th><th>YouTube 完成</th><th>缺额</th><th>邮件</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
+      '<th>抖音已验素材</th><th>YouTube 已验素材</th><th>缺额</th><th>邮件</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
   }
 
   function platformTable(totals, caption) {
-    const rows = kinds.map(([key, name]) => '<tr><th scope="row">' + name + '</th>' +
-      ['goal','inFlight','completed'].map(field => '<td>' +
-        escape(totals[field]?.[key] ?? '—') + '</td>').join('') + '</tr>').join('');
+    const cards = kinds.map(([key,name])=>{
+      const goal=totals.goal?.[key],done=totals.completed?.[key],pct=goal>0&&Number.isFinite(done)?Math.min(100,Math.max(0,Math.round(done/goal*100))):0;
+      return '<div class="daily-platform"><div class="daily-platform-head"><strong><span class="daily-platform-dot '+key+'"></span>'+name+'</strong><span>'+escape(goal===0?'未安排':goal==null?'未启动':pct+'%')+'</span></div>'+
+        '<div class="daily-progress" role="progressbar" aria-label="'+name+' 素材完成率" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+pct+'%"></span></div>'+
+        '<div class="daily-metrics">'+[['goal','目标'],['inFlight','处理中'],['completed','已验素材'],['published','交付时已发布']].map(([field,label])=>'<div><span>'+label+'</span><strong>'+escape(totals[field]?.[key]??'—')+'</strong></div>').join('')+'</div>'+
+        (key==='youtube'?'<small class="daily-catalog-count">目录选入 '+escape(totals.catalogSelected??'—')+' 条</small>':'')+'</div>';
+    }).join('');
     const legacyCount = totals.legacySubstitutionCount;
     const legacyNote = Number.isInteger(legacyCount) && legacyCount > 0 ?
       '<p>其中 ' + legacyCount + ' 条在规则更新前由其他平台补齐，已保留原记录。</p>' : '';
-    return '<table class="daily-table"><caption>' + escape(caption) +
-      '</caption><thead><tr><th>平台</th><th>目标条数</th><th>处理中</th><th>素材检查通过</th></tr></thead><tbody>' +
-      rows + '</tbody></table>' + legacyNote + (totals.catalogSelected > 0 ?
-        '<p>YouTube 从频道目录选入 ' + escape(totals.catalogSelected) + ' 条。可在「采集设置与任务」查看逐条进度。</p>' : '');
+    return '<h4 class="daily-progress-title">'+escape(caption)+'</h4><div class="daily-platforms">'+cards+'</div>'+legacyNote;
   }
 
   function manualSummary(batch) {
     if (!batch) return '';
-    const status = {running:sum(batch.inFlight) ? '处理中' : '等待采集机处理',
-      completed:'已完成',exhausted:batch.catalogSelected ? '可处理作品不足，批次已结束' : '候选不足，批次已结束'}[batch.state] || batch.state;
-    return '<section data-daily="manual"><h4>最近的手动批次</h4><p>' +
-      escape(beijing(batch.startedAt)) + ' 开始 · ' + escape(status) + ' · 已完成 ' +
-      sum(batch.completed) + ' / ' + sum(batch.goal) + ' 条</p>' + platformTable(batch, '独立批次进度') +
-      (['running','exhausted'].includes(batch.state) && batch.reason ? '<p>' + escape(batch.reason) + '</p>' : '') + '</section>';
+    const status = {running:sum(batch.inFlight) ? '处理中' : '等待分配 / 领取',
+      completed:'素材目标达成',exhausted:batch.catalogSelected ? '可处理作品不足，批次已结束' : '候选不足，批次已结束'}[batch.state] || batch.state;
+    return '<details data-daily="manual" class="daily-manual"'+(batch.state==='running'?' open':'')+'><summary>最近手动批次 · '+escape(status)+' · 已验 '+sum(batch.completed)+' / '+sum(batch.goal)+'</summary><p>'+
+      escape(beijing(batch.startedAt)) + ' 开始</p>'+ platformTable(batch, '独立批次进度') +
+      (['running','exhausted'].includes(batch.state) && batch.reason ? '<p>' + escape(batch.reason) + '</p>' : '') + '</details>';
   }
 
   function planSummary(response) {
@@ -66,21 +66,35 @@
     const goal = active.goal ? sum(active.goal) : settings.douyinCount + settings.youtubeCount;
     const confirmed = active.didRun && Number.isInteger(active.shortfall) ? Math.max(0, goal - active.shortfall) : sum(active.completed);
     const status = !settings.revision ? '待启用' : !settings.enabled ? '已暂停' :
-      active.state === 'running' && goalReached(active) ? '今日目标已达成' : states[active.state] || '等待启动';
-    return '<div class="daily-overview"><div><span>当日完成</span><strong>' + confirmed + ' / ' + escape(goal) +
-      '</strong></div><div><span>计划状态</span><strong>' + status + '</strong></div><div><span>Windows 采集机</span><strong>' +
-      (windowsOnline === true ? '在线' : '离线') + '</strong>' +
-      (response.latestHeartbeatAt ? '<small>最近联系 ' + escape(beijing(response.latestHeartbeatAt)) + '</small>' : '') + '</div></div>' +
+      active.state === 'running' && goalReached(active) ? '今日素材目标已达成' : states[active.state] || '等待启动';
+    const directory=response.discoveryOwner;
+    const receipt=response.discoveryReport;
+    const last=receipt?.seenAt==null?NaN:new Date(receipt.seenAt).getTime();
+    const recent=Number.isFinite(last)&&Date.now()-last<=5*60000&&Date.now()>=last;
+    const directoryStatus=directory==='linux'?
+      (!receipt?.seenAt?'尚无回执':!recent?'回执已过期':({idle:'空闲',scanning:'扫描中',selected:'已选入',exhausted:'本轮查完',failed:'检查失败'}[receipt.state]||'待核对')):
+      directory==='windows'?'Windows 负责':'现网未返回 Linux 启用状态';
+    const windowsStatus=windowsOnline===true?'采集机就绪':windowsOnline===false?'未就绪':'状态待核对';
+    const windowsColor=windowsOnline===true?'good':windowsOnline===false?'warn':'neutral';
+    return '<div class="daily-overview"><div><span>计划状态</span><strong>'+escape(status)+'</strong><small>北京时间 '+escape(settings.startTime||'—')+' 启动</small></div>'+
+      '<div><span>今日已验素材</span><strong>' + confirmed + ' / ' + escape(goal) + '</strong><small>不等于 App 已发布</small></div>'+
+      '<div><span>YouTube 目录</span><strong class="'+(directory==='linux'&&recent&&receipt?.state!=='failed'?'good':'neutral')+'">'+escape(directoryStatus)+'</strong>'+
+      (receipt?.seenAt?'<small>最近回执 '+escape(beijing(receipt.seenAt))+'</small>':'<small>以云端实际配置为准</small>')+'</div>'+
+      '<div><span>Windows 下载 / 上传</span><strong class="'+windowsColor+'">'+escape(windowsStatus)+'</strong>'+
+      (response.latestHeartbeatAt ? '<small>最近联系 ' + escape(beijing(response.latestHeartbeatAt)) + '</small>' : '<small>尚无联系记录</small>') + '</div></div>' +
       platformTable(active, (active.date || '今日') + ' · 北京时间 22:00 结算') +
+      (settings.douyinEnabled===false?'<p class="daily-muted">抖音原有采集总开关已关闭。</p>':'')+
+      (kinds.some(([key])=>active.published?.[key]==null)?'<p class="daily-muted">— 表示当前云端没有提供对应发布回执，不代表发布数为零；App 当前公开状态见视频管理。</p>':'')+
       (['running','settled'].includes(active.state) && !goalReached(active) && active.shortfall !== 0 && active.reason ? '<p>' + escape(active.reason) + '</p>' : '') +
       (active.state === 'settled' ? '<p>当日缺额 ' + escape(active.shortfall ?? 0) + ' 条' +
-        (active.notice ? ' · 邮件' + escape(noticeLabels[active.notice] || active.notice) : '') + '</p>' : '') +
-      manualSummary(response.manualRun) + historySummary(response.recentDays);
+        (active.notice ? ' · 邮件' + escape(noticeLabels[active.notice] || active.notice) : '') + '</p>' : '');
   }
 
   function mount(root, request) {
-    root.innerHTML = `<section class="daily-plan"><div class="daily-heading"><h3>每日计划</h3>
-      <button type="button" data-daily="refresh">刷新状态</button></div>
+    root.innerHTML = `<section class="daily-plan"><div class="daily-heading"><h3>采集进度</h3>
+      <div class="daily-heading-actions"><small data-daily="updated"></small><button type="button" data-daily="refresh">刷新状态</button><button type="button" data-daily="run" class="daily-primary" disabled>立即执行</button></div></div>
+      <div data-daily="summary"><p>正在读取计划和采集状态…</p></div>
+      <div class="daily-settings-title"><h3>每日计划设置</h3></div>
       <form class="daily-form"><fieldset disabled><div class="daily-fields">
         <label>抖音（条）<input name="douyinCount" type="number" min="0" max="200" step="1" required></label>
         <label>YouTube（条）<input name="youtubeCount" type="number" min="0" max="200" step="1" required></label>
@@ -88,10 +102,9 @@
       </div>
       <p class="daily-hint" data-daily="count-hint"></p><div class="daily-actions">
         <button type="submit">保存计划</button><button type="button" data-daily="toggle">启用每日计划</button>
-        <button type="button" data-daily="run" class="daily-primary">立即执行</button>
       </div><p class="daily-hint" data-daily="run-hint"></p></fieldset></form>
       <p data-daily="message" role="status">正在读取每日计划…</p><p data-daily="error" role="alert" hidden></p>
-      <div data-daily="summary"></div></section>`;
+      <div data-daily="history"></div></section>`;
     const form = root.querySelector('form'), fields = form.elements;
     const part = key => root.querySelector('[data-daily="' + key + '"]');
     const fieldset = root.querySelector('fieldset');
@@ -135,7 +148,7 @@
       form.querySelector('[type=submit]').textContent = current.settings.revision ? '保存计划' : '启用并保存每日计划';
       part('toggle').disabled = !current.settings.enabled && (changed || !valid);
     }
-    async function update(action, params = {}, message = '', fill = true) {
+    async function update(action, params = {}, message = '', fill = true, background = false) {
       if (busy || !connected()) return;
       busy = true; controls();
       part('error').hidden = true;
@@ -156,7 +169,7 @@
               execution.reused ? '已找到同一手动批次，进度见下表。' : '独立批次已入队，进度见下表。';
           } else {
             message = execution.runId !== response.day?.date ? execution.runId + ' 的每日计划已受理。' :
-              goalReached(response.day) ? '今天的目标已完成，本次新增任务 0 条。' :
+              goalReached(response.day) ? '今天的素材目标已完成，本次新增任务 0 条。' :
               '今天的计划已启动，进度见下表。';
           }
           acknowledgeRun(params.requestId);
@@ -170,7 +183,15 @@
           for (const key of ['douyinCount','youtubeCount','startTime']) fields[key].value = response.settings[key];
         }
         part('summary').innerHTML = planSummary(response);
-        part('message').textContent = message || (!response.settings.revision ?
+        const previousManual=part('history').querySelector('[data-daily="manual"]');
+        const previousOpen=previousManual?.open,historyOpen=part('history').querySelector('details:last-child:not([data-daily])')?.open;
+        part('history').innerHTML=manualSummary(response.manualRun)+historySummary(response.recentDays);
+        const manual=part('history').querySelector('[data-daily="manual"]');
+        if(manual&&background&&previousOpen!=null)manual.open=previousOpen;
+        const history=part('history').querySelector('details:last-child:not([data-daily])');
+        if(history&&historyOpen)history.open=true;
+        part('updated').textContent = '更新于 '+beijing(Date.now());
+        if(!background||message)part('message').textContent = message || (!response.settings.revision ?
           '首次启用后，每日计划将接管抖音原有定时排程。' : '');
       } catch (error) {
         if (connected()) {
@@ -202,7 +223,92 @@
       if (part('run').disabled) return;
       update('RunDailyPlan', {requestId:runRequestId()});
     });
+    const timer=setInterval(()=>{
+      if(!connected()){clearInterval(timer);return;}
+      if(document.hidden||!current||busy||dirty()||form.contains(document.activeElement))return;
+      const parent=root.closest('.tab-panel');
+      if(parent&&!parent.classList.contains('active'))return;
+      if(root.closest('#app')?.style.display==='none')return;
+      if(current.day?.state==='running'||current.manualRun?.state==='running')
+        update('GetDailyPlan',{},'',true,true);
+    },30000);
     return update('GetDailyPlan');
   }
-  window.huibeiDailyAutomation = {mount};
+  function mountChannels(root,coaches,request,actionMarkup) {
+    const rows=[];
+    const matches=(coach,platform)=>Array.isArray(coach.externalLinks)&&coach.externalLinks.find(l=>l.platform===platform&&l.url);
+    for(const coach of coaches) {
+      const douyin=matches(coach,'douyin'),youtube=matches(coach,'youtube');
+      if(douyin||coach.douyinId||coach.douyinUrl)rows.push({coach,platform:'douyin',link:douyin?.url||coach.douyinUrl||''});
+      if(youtube)rows.push({coach,platform:'youtube',link:youtube.url});
+    }
+    rows.sort((a,b)=>a.platform.localeCompare(b.platform)||String(a.coach.name||a.coach.id).localeCompare(String(b.coach.name||b.coach.id),'zh-CN'));
+    root.innerHTML='<div class="daily-channel-filters"><select aria-label="频道平台" data-channels="platform"><option value="">全部平台</option><option value="douyin">抖音</option><option value="youtube">YouTube</option></select><input type="search" data-channels="query" placeholder="搜索教练 / 频道" aria-label="搜索频道"><button type="button" data-channels="refresh">刷新频道</button></div>'+
+      '<div class="daily-channel-scroll"><table class="daily-table daily-channel-table"><thead><tr><th>作者</th><th>平台</th><th>跟踪配置</th><th>目录任务</th><th>操作</th></tr></thead><tbody data-channels="rows"></tbody></table></div><div class="daily-channel-pagination"><button type="button" data-channels="prev">上一页</button><span data-channels="count"></span><button type="button" data-channels="next">下一页</button></div>';
+    const part=key=>root.querySelector('[data-channels="'+key+'"]');
+    const body=part('rows'),active=()=>body.isConnected;
+    const cache=new Map(),pageSize=10;
+    let page=1,generation=0,queryTimer;
+    const lookupKey=row=>row.coach.id;
+    function safeLink(row) {
+      try{
+        const u=new URL(row.link);
+        const hosts=row.platform==='youtube'?['www.youtube.com','youtube.com','m.youtube.com']:['www.douyin.com','douyin.com','v.douyin.com'];
+        if(['https:','http:'].includes(u.protocol)&&hosts.includes(u.hostname)&&!u.username&&!u.password&&!u.port)return u.href;
+      }catch{}
+      return '';
+    }
+    function renderRow(row) {
+      const {coach,platform}=row,result=cache.get(lookupKey(row)),config=result?.config;
+      let info,tag,task='—';
+      if(platform==='douyin') {
+        tag=coach.autoFillEnabled===false?'neutral':coach.autoFillEnabled===true?'good':'neutral';
+        info=(coach.autoFillEnabled===false?'已暂停':coach.autoFillEnabled===true?'已开启':'默认 / 待核对')+(row.link?' · 主页已登记':' · 未登记主页链接');
+      } else if(result?.error) {tag='warn';info='读取失败';}
+      else if(config) {
+        const scopes=[config.scopes?.videos?'普通视频':'',config.scopes?.shorts?'Shorts':''].filter(Boolean);
+        info=scopes.length?scopes.join(' + '):'未开启栏目';
+        tag=scopes.length?'good':'neutral';
+        task=Number.isInteger(result.total)?String(result.total):'—';
+      } else {tag='neutral';info='正在读取';}
+      const link=safeLink(row);
+      return '<tr><td><strong>'+escape(coach.name||coach.id)+'</strong>'+(link?'<br><a href="'+escape(link)+'" target="_blank" rel="noopener noreferrer">原频道 ↗</a>':'')+'</td>'+
+        '<td><span class="daily-platform-dot '+platform+'"></span>'+ (platform==='youtube'?'YouTube':'抖音')+'</td><td><span class="daily-channel-state '+tag+'">'+escape(info)+'</span>'+
+        (platform==='youtube'&&config?'<small class="daily-muted daily-channel-sub">'+escape(config.appHistoryGrant?.videos||config.appHistoryGrant?.shorts?'已配置 App 公开许可':'未配置 App 公开许可')+'</small>':'')+'</td>'+
+        '<td>'+escape(task)+'</td><td>'+actionMarkup(row)+'</td></tr>';
+    }
+    async function render(){
+      const epoch=++generation,filter=part('platform').value,q=part('query').value.trim().toLowerCase();
+      const list=rows.filter(row=>(!filter||row.platform===filter)&&(!q||[row.coach.id,row.coach.name,row.link].some(x=>String(x||'').toLowerCase().includes(q))));
+      const pages=Math.max(1,Math.ceil(list.length/pageSize));
+      page=Math.max(1,Math.min(pages,page));
+      const visible=list.slice((page-1)*pageSize,page*pageSize);
+      const draw=()=>{if(active()&&epoch===generation)body.innerHTML=visible.map(renderRow).join('')||'<tr><td colspan="5">未找到已登记频道</td></tr>';};
+      part('count').textContent='第 '+page+' / '+pages+' 页 · '+list.length+' 个平台频道';
+      part('prev').disabled=page<=1;part('next').disabled=page>=pages;
+      draw();
+      const pending=visible.filter(row=>row.platform==='youtube'&&!cache.has(lookupKey(row)));
+      // Only look up the visible channels. No third-party requests; this is
+      // a bounded read of saved CloudBase configurations and task totals.
+      for(let i=0;i<pending.length;i+=3){
+        if(!active()||epoch!==generation)return;
+        await Promise.all(pending.slice(i,i+3).map(async row=>{
+          let value;
+          try{const res=await request('GetYouTubeChannelConfig',{coachId:row.coach.id,page:1,pageSize:1});
+            if(!res?.config||res.config.coachId&&res.config.coachId!==row.coach.id)throw Error('频道配置不匹配');
+            value={config:res.config,total:res.total};
+          }catch{value={error:true};}
+          if(active()&&epoch===generation)cache.set(lookupKey(row),value);
+        }));
+        draw();
+      }
+    }
+    part('platform').addEventListener('change',()=>{page=1;render();});
+    part('query').addEventListener('input',()=>{clearTimeout(queryTimer);page=1;queryTimer=setTimeout(render,250);});
+    part('prev').addEventListener('click',()=>{page--;render();});
+    part('next').addEventListener('click',()=>{page++;render();});
+    part('refresh').addEventListener('click',()=>{cache.clear();render();});
+    return render();
+  }
+  window.huibeiDailyAutomation = {mount,mountChannels};
 })();

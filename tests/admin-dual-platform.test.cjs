@@ -1,0 +1,129 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const source=name=>fs.readFileSync(path.join(__dirname,'../admin-server',name),'utf8');
+let JSDOM;
+try{({JSDOM}=require(process.env.HUIBEI_JSDOM_PATH||'jsdom'));}
+catch(e){if(e.code!=='MODULE_NOT_FOUND')throw e;}
+const domTest=(name,fn)=>test(name,{skip:!JSDOM&&'jsdom required for DOM regression tests'},fn);
+const day=Date.now(),coaches=[
+  {id:'larry',name:'Larry',autoFillEnabled:true,douyinId:'fixture',externalLinks:[{platform:'douyin',url:'https://www.douyin.com/user/fixture'}]},
+  {id:'louis',name:'Louis',externalLinks:[{platform:'youtube',url:'https://www.youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa'}]}
+];
+const videos=[
+  {videoId:'v1',title:'Grip',sourcePlatform:'douyin',isAuthorized:true,status:'published',addedAt:day,coachId:'larry'},
+  {videoId:'v2',title:'Driver',sourcePlatform:'youtube',isAuthorized:true,status:'published',addedAt:day,coachId:'louis',mediaIntegrityStatus:'verified'},
+  {videoId:'v3',title:'Wedge',sourcePlatform:'youtube',isAuthorized:false,status:'unpublished',addedAt:day,coachId:'louis',mediaIntegrityStatus:'pending',youtubeImport:{privateReviewOnly:true,kind:'shorts'}},
+  {videoId:'v4',title:'Old film',sourcePlatform:'douyin',isAuthorized:false,status:'offline',addedAt:day-9*86400000,coachId:'larry'},
+  {videoId:'v5',title:'Unknown source',isAuthorized:false,status:'unpublished',mediaIntegrityStatus:'failed',addedAt:day},
+  {videoId:'v6',title:'Restricted',sourcePlatform:'youtube',status:'published',isAuthorized:true,rightsStatus:'restricted',addedAt:day,coachId:'louis'}
+];
+function owner(t){
+  const dom=new JSDOM(source('index.html'),{url:'https://fixture.invalid/plaza/index.html',runScripts:'dangerously'});
+  t.after(()=>dom.window.close());
+  const {window}=dom,doc=window.document;
+  window.eval(source('daily-automation.js'));
+  window.fetch=async(_url,options)=>{
+    const {action}=JSON.parse(options.body);
+    const result={adminListVideos:{videos,total:videos.length},adminListCoaches:{coaches}}[action];
+    assert.ok(result,'Unexpected fixture action '+action);
+    return {json:async()=>({success:true,...result})};
+  };
+  return {window,doc};
+}
+domTest('inventory filters real rows, distinguishes publication from media checks and resets selection',async t=>{
+  const {window:w,doc}=owner(t);
+  await w.loadCoaches();
+  await w.loadVideos();
+  const count=()=>doc.querySelectorAll('#videoTableBody .row-check').length;
+  assert.equal(count(),6);
+  assert.match(doc.querySelector('[data-inventory-platform="youtube"]').textContent,/3.*公开 1/);
+  w.changeVideoFilters('youtube');
+  assert.equal(count(),3);
+  assert.match(doc.querySelector('#videoTableBody').textContent,/自动处理中/);
+  assert.match(doc.querySelector('#videoTableBody').textContent,/未公开/);
+  w.toggleSelectAll(true);
+  assert.equal(doc.querySelector('#batchCount').textContent,'3');
+  doc.querySelector('#videoStateFilter').value='published';
+  w.changeVideoFilters();
+  assert.equal(count(),1);
+  assert.equal(doc.querySelector('#batchCount').textContent,'0');
+  w.resetVideoFilters();
+  doc.querySelector('#videoSearch').value='Larry';
+  w.changeVideoFilters();
+  assert.equal(count(),2);
+  doc.querySelector('#videoRangeFilter').value='7d';
+  w.changeVideoFilters();
+  assert.equal(count(),1);
+  w.toggleVideoTechnical(true);
+  assert.ok(doc.querySelector('.video-table').classList.contains('show-technical'));
+});
+
+domTest('daily plan uses old and new receipt schemas without inventing a publication count',async t=>{
+  const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,root=w.document.querySelector('#daily');
+  w.eval(source('daily-automation.js'));
+  const response={settings:{revision:1,enabled:true,douyinCount:3,youtubeCount:2,startTime:'09:00'},
+    day:{date:'2026-12-22',didRun:true,state:'running',goal:{douyin:3,youtube:2},completed:{douyin:2,youtube:0},inFlight:{douyin:1,youtube:1},catalogSelected:1},windowsOnline:false};
+  const reads=[];
+  const request=async(action,p)=>{reads.push(action);return response;};
+  await w.huibeiDailyAutomation.mount(root,request);
+  assert.match(root.textContent,/未返回 Linux 启用状态/);
+  assert.match(root.textContent,/未就绪/);
+  assert.match(root.textContent,/不代表发布数为零/);
+  assert.match(root.textContent,/目录选入 1 条/);
+  response.discoveryOwner='linux';
+  response.discoveryReport={state:'selected',seenAt:Date.now()};
+  response.day.published={douyin:1,youtube:0};
+  await w.huibeiDailyAutomation.mount(root,request);
+  assert.match(root.textContent,/已选入/);
+  assert.doesNotMatch(root.textContent,/不代表发布数为零/);
+  assert.deepEqual(reads,['GetDailyPlan','GetDailyPlan']);
+});
+
+domTest('channel table reads real configured scopes, not live upstream or downloads',async t=>{
+  const dom=new JSDOM('<div id="channels"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,root=w.document.querySelector('#channels');
+  w.eval(source('daily-automation.js'));
+  const reads=[];
+  await w.huibeiDailyAutomation.mountChannels(root,coaches,async(action,p)=>{
+    reads.push([action,p]);
+    return {config:{coachId:p.coachId,scopes:{videos:true,shorts:true}},total:12};
+  },()=>'<button>设置</button>');
+  assert.match(root.textContent,/已开启/);
+  assert.match(root.textContent,/普通视频 \+ Shorts/);
+  assert.match(root.textContent,/12/);
+  assert.equal(reads.length,1);
+  assert.equal(reads[0][0],'GetYouTubeChannelConfig');
+  assert.deepEqual(reads[0][1].pageSize,1);
+});
+
+domTest('top run control uses the saved plan and cannot submit unsaved changes',async t=>{
+  const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,root=w.document.querySelector('#daily');
+  w.eval(source('daily-automation.js'));
+  const settings={revision:1,enabled:true,douyinCount:2,youtubeCount:3,startTime:'09:00'};
+  const response={settings,day:{date:'2026-12-22',didRun:false,state:'waiting',goal:{douyin:2,youtube:3}}};
+  const calls=[];
+  await w.huibeiDailyAutomation.mount(root,async(action,p)=>{
+    calls.push([action,p]);
+    if(action==='RunDailyPlan')return {...response,day:{...response.day,didRun:true,state:'running'},execution:{kind:'daily',runId:response.day.date}};
+    return response;
+  });
+  const run=root.querySelector('[data-daily=run]'),count=root.querySelector('[name=youtubeCount]');
+  assert.equal(run.disabled,false);
+  count.value='4';count.dispatchEvent(new w.Event('input',{bubbles:true}));
+  assert.equal(run.disabled,true);
+  run.click();assert.equal(calls.length,1);
+  count.value='3';count.dispatchEvent(new w.Event('input',{bubbles:true}));
+  run.click();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(calls[1][0],'RunDailyPlan');
+  assert.match(calls[1][1].requestId,/^[a-f0-9]{32}$/);
+  assert.match(root.textContent,/今天的计划已启动/);
+});

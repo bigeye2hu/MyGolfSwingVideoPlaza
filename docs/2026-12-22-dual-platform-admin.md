@@ -1,0 +1,11 @@
+# 双平台视频管理后台
+
+本次页面改版以正式服务器 `/opt/admin-server` 的五个页面与共享脚本为基线（改版前与 `main` 一致）。它兼容现有云函数，未变更发布、审批、采集名额、App 接口、凭据或 Windows 队列。Linux TikHub 目录适配器由 `codex/linux-channel-discovery` 分支维护；页面接受切换后的状态字段，但不自行启用目录服务。
+
+- 视频管理：全部/抖音/YouTube/待核对库存、公开和今日添加计数；作者、文本、状态、日期组合筛选；默认隐藏低频技术字段，保留编辑、详情、批量选择和维护操作。
+- 自动化：两平台独立目标/处理数/素材验证数/交付发布回执，查看目录与 Windows 回执，运行期间自动刷新；历史发布回执缺失显示横线。立即执行仍调用原有幂等批次接口，未保存的计划不能触发。
+- 频道管理：展示本页作者中的平台渠道；仅对可见的 YouTube 频道读取已保存配置和任务总数，不访问 TikHub，不下载素材。任务总数不代表发布数量。
+
+验证：`python3 -B -m unittest discover -s tests`；`node --test tests/admin-dual-platform.test.cjs`（本机 jsdom 夹具，测试不访问生产）。使用合成数据在 1440px 和 390px 浏览器视口验证两页，无整页水平溢出；表格内部可横向滚动。
+
+静态上线文件仅为 `index.html`、`daily-automation.js`、`daily-automation.css`、`content-workbench.js`、`content-workbench.html`。先比对服务器文件哈希与基线，备份到非公开目录，再替换脚本、样式和页面。回退时恢复这五个备份文件。生产切换的实际时间、备份位置与验收哈希以部署记录为准。
