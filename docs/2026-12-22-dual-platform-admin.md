@@ -16,3 +16,7 @@
 - 备份路径：`/opt/admin-server-backups/20261222-dual-platform-90a1ef2/previous`。
 - 两个正式入口（`/plaza/`、9527）读取上述五个文件，HTTP 成功且 SHA-256 均与提交一致。未执行在线采集、云函数部署、发布或撤销操作。
 - DOM 夹具 4 项及仓库检查 8 项通过；浏览器桌面和窄屏验收使用合成数据，不代表生产登录后真实任务状态已逐条验收。
+
+## 兼容回执页面更新
+
+`cd1d85d` 增加 Windows 对 Linux 目录接管的版本状态，显示实际云端心跳声明，不将普通在线视为兼容。仅替换 `index.html`、`content-workbench.html`、`daily-automation.js`，两个正式入口的文件哈希核对一致，4 项 DOM 测试通过。回退目录为 `/opt/admin-server-backups/20261222-collector-compat-cd1d85d/previous`。
