@@ -277,6 +277,16 @@ test('a full reference list can still find eligible works without allowing extra
     assert.equal((await pick(eligibleId,'Allowed0002',1,filtered.scopeKey)).catalogResult,'quota_full');
     assert.equal((await manifest()).total,2);
     assert.equal((await op('GetDailyPlan',{})).manualRun.completed.youtube,0);
+    const before=await f.rows(COLLECTIONS.STATE);
+    const detailed=await op('GetDailyPlan',{includeItems:true});
+    assert.equal(detailed.itemsStatus,'available');
+    assert.deepEqual(detailed.day.items,[]);
+    assert.deepEqual(detailed.manualRun.items.map(i=>[i.source,i.phase,i.taskState]),[
+        ['Waiting0001','selected','awaiting_rights'],['Allowed0001','selected','authorized']]);
+    assert.equal(detailed.manualRun.items[0].publishedAtDelivery,null);
+    assert.equal(Object.hasOwn(detailed.manualRun,'itemRefs'),false);
+    assert.deepEqual(await f.rows(COLLECTIONS.STATE),before);
+    assert.equal(Object.hasOwn((await op('GetDailyPlan',{})).manualRun,'items'),false);
 });
 
 test('an exhausted scheduled catalog checks for new releases at the next five-minute scan',async()=>{
@@ -703,10 +713,16 @@ test('paused schedules allow a private standalone Douyin run, including already 
     const {manualRun}=await op('RunDailyPlan',{requestId:'paused-click-1'});
     assert.deepEqual(manualRun.allocated,{douyin:1,youtube:0});
     const child=await f.worker('ClaimTask');assert.equal(child.task.dailyDate,manualRun.runId);
+    const claimed=await op('GetDailyPlan',{includeItems:true});
+    assert.deepEqual(claimed.manualRun.items.map(i=>[i.platform,i.source,i.phase,i.taskState]),[['douyin',sourceVideoId,'reserved','processing']]);
     const out=await f.importDraft(child,{title:'推杆距离',sourceAwemeId:sourceVideoId,vodFileId:'manual-douyin-id',coachId:'coach-one',
         categoryId:'slice',sourceAuthorId:'sec-one',coverURL:'https://example.com/cover.jpg',qualityReview:{qualityScore:78}});
     assert.equal(isPublicVideo(out.video),false);assert.equal(out.video.workflowStatus,'pending_review');assert.equal(out.task.stage,'pending_review');
     const first=await op('GetDailyPlan');assert.equal(first.manualRun.state,'completed');
+    const detailed=await op('GetDailyPlan',{includeItems:true});
+    assert.equal(detailed.manualRun.items[0].title,'推杆距离');
+    assert.equal(detailed.manualRun.items[0].phase,'verified');
+    assert.equal(detailed.manualRun.items[0].publishedAtDelivery,false);
     assert.equal(first.day.didRun,false);assert.equal(first.settings.enabled,false);
     const second=await op('RunDailyPlan',{requestId:'paused-click-2'});assert.notEqual(second.manualRun.runId,manualRun.runId);
     const retried=await op('RunDailyPlan',{requestId:'paused-click-1'});

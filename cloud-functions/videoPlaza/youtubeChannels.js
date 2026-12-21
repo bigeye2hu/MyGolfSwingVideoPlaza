@@ -346,6 +346,22 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         }
         return revoked;
     }
+    async function runTasks(ids) {
+        if(!orgId||!ids.length)return [];
+        const {configs}=await workerChannels(db),byChannel=new Map(configs.map(c=>[c.channelId,c]));
+        const result=[];
+        for(let offset=0;offset<ids.length;offset+=20){
+            const {data}=await db.collection(YOUTUBE_COLLECTIONS.TASKS)
+                .where({orgId,sourceVideoId:db.command.in(ids.slice(offset,offset+20))}).limit(20).get();
+            for(const row of data){
+                const config=byChannel.get(row.channelId);
+                const state=config&&row.coachId===config.coachId?taskView(row,config).state:'binding_unavailable';
+                result.push({source:row.sourceVideoId,title:row.title,state,selection:row.selection,
+                    videoId:row.resultVideoId||'',updatedAt:row.updatedAt||row.createdAt});
+            }
+        }
+        return result;
+    }
     async function list(tx,params,worker,linux=false) {
         if(worker && linuxDiscovery && !linux && params.supportsLinuxDiscovery!==true)
             throw fail('YOUTUBE_COLLECTOR_UPDATE_REQUIRED','请更新采集站后使用 Linux 目录模式');
@@ -535,6 +551,6 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if(params.selection!=='catalog')throw fail('YOUTUBE_INPUT_INVALID','目录服务只能登记批次候选');
         return register(tx,params,{accountId:'linux_catalog'},false,true);
     }
-    return {handle,linuxAction,authorizedVideo,canAutoPublishCatalog,markDraft,usableCategory,searchScopes,revokedSources};
+    return {handle,linuxAction,authorizedVideo,canAutoPublishCatalog,markDraft,usableCategory,searchScopes,revokedSources,runTasks};
 }
 module.exports={createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS};

@@ -437,6 +437,56 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
         if(actor.role==='editor')delete row.checkpoint;
         return row;
     }
+    async function dailyStatus(execution,includeItems) {
+        const result=await daily.status(execution,includeItems===true);
+        if(includeItems!==true)return result;
+        const runs=[result.day,result.manualRun].filter(Boolean);
+        const refs=runs.flatMap(run=>run.itemRefs||[]);
+        try {
+            const youtube=new Map((await youtubeChannels.runTasks([...new Set(refs.filter(r=>r.platform==='youtube').map(r=>r.source))])).map(t=>[t.source,t]));
+            for(const run of runs){
+                const rows=new Map((run.itemRefs||[]).map(r=>[r.platform+':'+r.source,r]));
+                const douyin=new Map();
+                if(run.startedAt&&(run.goal?.douyin>0||[...rows.values()].some(r=>r.platform==='douyin'))){
+                    const query=()=>db.collection(COLLECTIONS.TASKS).where({kind:'video',dailyDate:run.runId||run.date}).orderBy('_id','asc');
+                    for(let offset=0;offset<200;offset+=100){
+                        const {data}=await query().skip(offset).limit(100).get();
+                        for(const t of data){
+                            if(!t.sourceVideoId)continue;
+                            douyin.set(t.sourceVideoId,t);
+                            const key='douyin:'+t.sourceVideoId;
+                            if(!rows.has(key))rows.set(key,{platform:'douyin',source:t.sourceVideoId,phase:'released'});
+                        }
+                        if(data.length<100)break;
+                        if(offset===100)run.itemsLimited=true;
+                    }
+                }
+                run.items=[...rows.values()].map(row=>{
+                    const t=row.platform==='youtube'?youtube.get(row.source):douyin.get(row.source);
+                    const title=clean(t?.title||t?.checkpoint?.videoInfo?.desc||t?.checkpoint?.videoInfo?.title,500);
+                    const {platform,source,phase}=row;
+                    const item={platform,source,title,phase,taskState:t?.state||t?.status||'',
+                        videoId:row.videoId||t?.videoId||t?.resultVideoId||'',updatedAt:t?.updatedAt||row.updatedAt||row.reservedAt||null,
+                        publishedAtDelivery:typeof row.published==='boolean'?row.published:null};
+                    if(platform==='douyin')item.taskStage=clean(t?.stage,80);
+                    return item;
+                });
+                const videoIds=[...new Set(run.items.map(i=>i.videoId).filter(Boolean))];
+                const videos=new Map();
+                for(let offset=0;offset<videoIds.length;offset+=20){
+                    const {data}=await db.collection(TABLE.videos).where({videoId:db.command.in(videoIds.slice(offset,offset+20))}).limit(20).get();
+                    for(const video of data)videos.set(video.videoId,video);
+                }
+                for(const item of run.items){
+                    const video=videos.get(item.videoId);
+                    if(video){item.title=item.title||clean(video.title,500);item.mediaState=verificationView(video).status;}
+                }
+            }
+            result.itemsStatus='available';
+        }catch{result.itemsStatus='unavailable';}
+        finally{for(const run of runs)delete run.itemRefs;}
+        return result;
+    }
     function candidateVideo(candidate) {
         return { ...candidate,videoId:`candidate_${candidate._id}`,candidateId:candidate._id,
             sourceAwemeId:String(candidate.awemeId||''),sourcePlatform:'douyin',sourceVideoId:String(candidate.awemeId||''),
@@ -1426,14 +1476,14 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
         Object.defineProperty(actor,'_token',{value:token});
         if (Object.hasOwn(YOUTUBE_ACTIONS,name)) return youtubeChannels.handle(name,params,actor);
         switch(name) {
-        case 'GetDailyPlan':return daily.status();
+        case 'GetDailyPlan':return dailyStatus(null,params.includeItems);
         case 'SaveDailyPlan':
             await authorizedTransaction(actor,'ingestion.manage',tx=>daily.save(tx,params));
-            return daily.status();
+            return dailyStatus(null,params.includeItems);
         case 'RunDailyPlan': {
             const execution=await authorizedTransaction(actor,'ingestion.manage',tx=>daily.start(tx,params.requestId));
             await dispatchDaily('manual',execution);
-            return daily.status(execution);
+            return dailyStatus(execution,params.includeItems);
         }
         case 'HeartbeatYouTubeCollector':case 'ClaimYouTubeDailySlot': {
             if(!youtubeOrgId||params.orgId!==youtubeOrgId)throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');

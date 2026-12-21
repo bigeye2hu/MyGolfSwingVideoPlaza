@@ -76,6 +76,14 @@ function view(day) {
     const historical=Object.values(day.slots||{}).filter(slot=>slot.legacySubstitution).length;
     return {...rest,completed,inFlight,published,shortfall,catalogSelected:catalogSelections?.length||0,...(historical?{legacySubstitutionCount:historical}:{})};
 }
+function itemRefs(day) {
+    const rows=new Map((day.catalogSelections||[]).map(source=>['youtube:'+source,{platform:'youtube',source,phase:'selected'}]));
+    for(const {platform,source,phase,videoId,published,reservedAt,updatedAt} of Object.values(day.slots||{})){
+        if(!platforms.includes(platform)||!source)continue;
+        rows.set(platform+':'+source,{platform,source,phase,videoId,published,reservedAt,updatedAt});
+    }
+    return [...rows.values()];
+}
 function balance(day,online,heartbeat) {
     const {completed,inFlight}=view(day);
     const used={douyin:completed.douyin+inFlight.douyin,youtube:completed.youtube+inFlight.youtube};
@@ -318,7 +326,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         if((JSON.stringify(day)!==before || !stored&&settings.enabled&&trigger) && (stored||settings.enabled))await put(tx,dailyId(day.date),day);
         return ctx;
     }
-    async function status(execution) {
+    async function status(execution,includeItems=false) {
         const {day,stored,settings,online,heartbeat}=await context(db);
         const runWindowClosed=now()>=closeAt(day.date);
         if(day.state==='running'&&!runWindowClosed)balance(day,online,heartbeat);
@@ -344,7 +352,8 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         }
         const freshHeartbeat=Number.isFinite(heartbeat.seenAt)&&now()>=heartbeat.seenAt&&now()-heartbeat.seenAt<=onlineWindow;
         return {success:true,...receipt,settings:{...settings,douyinEnabled:legacy?.enabled!==false},runWindowClosed,windowsOnline:online,latestHeartbeatAt:heartbeat.seenAt||null,
-            windowsSupportsLinuxDiscovery:freshHeartbeat?heartbeat.supportsLinuxDiscovery===true:null,day:today,manualRun:manual?view(manual):null,
+            windowsSupportsLinuxDiscovery:freshHeartbeat?heartbeat.supportsLinuxDiscovery===true:null,day:includeItems?{...today,itemRefs:itemRefs(day)}:today,
+            manualRun:manual?{...view(manual),...(includeItems?{itemRefs:itemRefs(manual)}:{})}:null,
             discoveryOwner:linuxDiscovery?'linux':'windows',discoveryReport:linuxDiscovery?await read(db,'linux_catalog_status'):null,
             recentDays:recent.filter(r=>r?.state==='settled').slice(0,7).map(view)};
     }
