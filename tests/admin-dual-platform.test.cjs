@@ -77,9 +77,11 @@ domTest('daily plan uses old and new receipt schemas without inventing a publica
   assert.match(root.textContent,/目录选入 1 条/);
   response.discoveryOwner='linux';
   response.discoveryReport={state:'selected',seenAt:Date.now()};
+  response.windowsSupportsLinuxDiscovery=false;
   response.day.published={douyin:1,youtube:0};
   await w.huibeiDailyAutomation.mount(root,request);
   assert.match(root.textContent,/已选入/);
+  assert.match(root.textContent,/采集软件需更新后切换 Linux/);
   assert.doesNotMatch(root.textContent,/不代表发布数为零/);
   assert.deepEqual(reads,['GetDailyPlan','GetDailyPlan']);
 });

@@ -76,12 +76,15 @@
       directory==='windows'?'Windows 负责':'现网未返回 Linux 启用状态';
     const windowsStatus=windowsOnline===true?'采集机就绪':windowsOnline===false?'未就绪':'状态待核对';
     const windowsColor=windowsOnline===true?'good':windowsOnline===false?'warn':'neutral';
+    const compatibility=Object.hasOwn(response,'windowsSupportsLinuxDiscovery')?
+      '<small class="'+(response.windowsSupportsLinuxDiscovery===false?'warn':'neutral')+'">'+
+      (response.windowsSupportsLinuxDiscovery===true?'版本已兼容 Linux 目录':response.windowsSupportsLinuxDiscovery===false?'采集软件需更新后切换 Linux':'等待兼容版本回执')+'</small>':'';
     return '<div class="daily-overview"><div><span>计划状态</span><strong>'+escape(status)+'</strong><small>北京时间 '+escape(settings.startTime||'—')+' 启动</small></div>'+
       '<div><span>今日已验素材</span><strong>' + confirmed + ' / ' + escape(goal) + '</strong><small>不等于 App 已发布</small></div>'+
       '<div><span>YouTube 目录</span><strong class="'+(directory==='linux'&&recent&&receipt?.state!=='failed'?'good':'neutral')+'">'+escape(directoryStatus)+'</strong>'+
       (receipt?.seenAt?'<small>最近回执 '+escape(beijing(receipt.seenAt))+'</small>':'<small>以云端实际配置为准</small>')+'</div>'+
       '<div><span>Windows 下载 / 上传</span><strong class="'+windowsColor+'">'+escape(windowsStatus)+'</strong>'+
-      (response.latestHeartbeatAt ? '<small>最近联系 ' + escape(beijing(response.latestHeartbeatAt)) + '</small>' : '<small>尚无联系记录</small>') + '</div></div>' +
+      (response.latestHeartbeatAt ? '<small>最近联系 ' + escape(beijing(response.latestHeartbeatAt)) + '</small>' : '<small>尚无联系记录</small>') + compatibility + '</div></div>' +
       platformTable(active, (active.date || '今日') + ' · 北京时间 22:00 结算') +
       (settings.douyinEnabled===false?'<p class="daily-muted">抖音原有采集总开关已关闭。</p>':'')+
       (kinds.some(([key])=>active.published?.[key]==null)?'<p class="daily-muted">— 表示当前云端没有提供对应发布回执，不代表发布数为零；App 当前公开状态见视频管理。</p>':'')+
