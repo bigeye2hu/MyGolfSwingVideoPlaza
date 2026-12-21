@@ -27,3 +27,12 @@
 - 回下载验收四个运行模块及检查过的保留文件的 SHA-256 均一致。公开教练、轨迹配置、工作进程配置、Louis 频道及每日计划查询均成功；计划仍为 revision 9、抖音 0、YouTube 2、09:00。
 - 已安装 `plaza-discovery.service`、`plaza-discovery.timer`、专用 0600 服务配置与版本化发布目录；用服务账户只读验证 Louis 普通视频前两页 60 个不同 ID、Shorts 前两页 96 个不同 ID，抽查详情及发布日期成功。
 - 01:42:24 的 Windows 新心跳（晚于云函数部署）为在线但 `windowsSupportsLinuxDiscovery:false`。因此 Linux timer 仍 disabled/inactive，未切换目录负责人、未发起真实下载批次或修改公开发布范围。等待 Windows 更新同一中央仓库版本并出现兼容心跳。
+
+## 正式切换回执（北京时间 02:46–02:52）
+
+- Windows 采集程序更新至 `b10374f`。采集机回报四次正式清单请求均为 HTTP 200，且均携带 `supportsLinuxDiscovery:true`；原绑定、四条本地队列记录与素材目录均保留。云端切换前确认 02:42:23 的兼容心跳。
+- 02:46 通过 SCF SDK 更新现有 `videoPlaza` 配置，仅将 `PLAZA_DISCOVERY_OWNER` 从 `windows` 改为 `linux` 并添加独立 `PLAZA_LINUX_DISCOVERY_KEY`。切换前配置保存在原私密备份目录中的 `switch-before-*.json`。其余 22 个环境变量、运行时、handler、内存、超时和代码大小经回读核对均未改变。
+- 02:47:36 正式 Linux 单次服务返回 `idle`、`handleError:false`；02:48 已启用 `plaza-discovery.timer`，每轮结束后一分钟再次轮询，后续服务运行正常。`GetDailyPlan` 回读 `discoveryOwner:linux` 并确认切换后的 Windows 心跳（02:47:21）仍在线、兼容；云端目录回执与 Linux 日志一致。
+- 切换后用正式 Linux 服务环境重新只读查询 Louis：普通视频前两页共 60 个不同 ID，Shorts 共 96 个不同 ID，两栏样本详情和发布日期均确认。云端 Linux 目录清单正常返回，唯一已绑定频道为 Louis，无绑定错误。
+- 每日计划仍是 revision 9、抖音 0、YouTube 2、09:00；当前尚未到达执行时间。本次没有点击提前执行、改变作品权限或触发额外下载。历史批次的两条目录候选均为 `awaiting_rights`，无素材交付或公开发布。Louis 当前只开启普通视频跟踪及新增内部导入，未配置历史/App 公开播放范围；不能把目录和心跳验收当作真实 VOD 上传或 App 播放验收。完整媒体端到端测试仍需符合既有发布条件的实际测试作品。
+- 回退：先禁用并停止 Linux timer，确认 service 已停止，再恢复切换前的 `windows` 目录配置；保留两站状态目录、队列和所有作品记录。
