@@ -70,7 +70,11 @@
 
   function itemProgress(item,online,automatic=false) {
     const good=(label,reason)=>({label,reason,tone:'good'}),warn=(label,reason)=>({label,reason,tone:'warn'}),neutral=(label,reason)=>({label,reason,tone:'neutral'});
-    if(item.phase==='verified')return good('素材检查通过',item.publishedAtDelivery===true?'交付时已发布':item.publishedAtDelivery===false?'交付时未公开':'旧回执未记录公开状态');
+    if(item.phase==='verified'){
+      const score=Number.isFinite(item.qualityScore)?'（初始评分 '+item.qualityScore+' / 100）':'';
+      if(item.publishedAtDelivery===false&&item.publicationIssue)return warn('已验素材 · 未发布',item.publicationIssue+score);
+      return good('素材检查通过',item.publishedAtDelivery===true?'交付时已发布':item.publishedAtDelivery===false?'交付时未公开'+score:'旧回执未记录公开状态');
+    }
     if(item.mediaState==='failed')return warn('素材检查失败','素材检查未通过，需查看对应视频任务。');
     if(item.phase==='checking')return neutral('已入库，检查中','等待素材校验及分类结果。');
     if(item.phase==='uploading')return neutral('已取得上传许可','等待 Windows 完成上传及云端入库回执。');

@@ -111,8 +111,10 @@ domTest('current batch distinguishes actual start, blocked sources and older ind
   assert.match(current.textContent,/不是内容待审核/);
   assert.equal(current.querySelector('img'),null);
   assert.match(history.querySelector('summary').textContent,/历史独立批次.*01:24:20/);
+  Object.assign(response.day.items[0],{phase:'verified',publishedAtDelivery:false,publicationIssue:'质量初筛未通过',qualityScore:28});
   response.manualRun.state='running';response.manualRun.items=[];
   await w.huibeiDailyAutomation.mount(root,async()=>response);
+  assert.match(root.textContent,/质量初筛未通过（初始评分 28 \/ 100）/);
   assert.ok(root.querySelector('[data-daily-batch="independent"]'));
   assert.equal(root.querySelector('[data-daily="manual"]'),null);
 });
