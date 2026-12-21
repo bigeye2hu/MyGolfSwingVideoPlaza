@@ -70,9 +70,10 @@ function requireIdentity(id,kind) {
     if (typeof id!=='string' || !/^[\w-]{11}$/.test(id) || !kinds.includes(kind))
         throw fail('YOUTUBE_SOURCE_INVALID','来源作品编号或栏目无效');
 }
-function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uploadAvatar,catalogDemand,existingSource,discoverLinkedChannels=false,linuxDiscovery=false}) {
+function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uploadAvatar,catalogDemand,existingSource,discoverLinkedChannels=false,linuxDiscovery=false,automaticCatalogDiscovery=false}) {
     const configRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.CONFIG).doc(key(orgId,id));
     const taskRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.TASKS).doc(key(orgId,id));
+    const discoveryScopes=c=>automaticCatalogDiscovery?{videos:true,shorts:true}:c.scopes;
     function requireOrg(params) {
         if (!orgId) throw fail('YOUTUBE_DISABLED','部署未启用隔离的 YouTube 导入');
         if (params.orgId!==undefined && params.orgId!==orgId) throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
@@ -112,9 +113,18 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     }
     function presentConfig(config,worker=false) {
         const {grantEpoch,historyEpoch,historyGrantedAt,historyUpdatedBy,...publicFields}=config;
+        if(automaticCatalogDiscovery){
+            publicFields.automaticCatalogDiscovery=true;
+            publicFields.discoveryScopes=discoveryScopes(config);
+            if(worker){
+                publicFields.scopes=discoveryScopes(config);
+                publicFields.authorizedNew=Object.fromEntries(kinds.map(k=>[k,config.scopes[k]&&config.authorizedNew[k]]));
+            }
+        }
         for(const field of historyFields){
             const grant=config[field]||emptyHistoryGrant();
-            const scope={videos:grant.videos,shorts:grant.shorts,includeFuture:grant.includeFuture===true};
+            const allowed=k=>grant[k]&&(!worker||!automaticCatalogDiscovery||config.scopes[k]);
+            const scope={videos:allowed('videos'),shorts:allowed('shorts'),includeFuture:grant.includeFuture===true};
             publicFields[field]=worker?scope:{...scope,evidence:grant.evidence};
         }
         return publicFields;
@@ -134,13 +144,26 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             task.historyGrantEpoch!==config.historyEpoch?.[field]?.[task.kind])return null;
         return {field,evidence:config[field].evidence};
     }
+    function pendingCatalogField(task,config) {
+        if(!automaticCatalogDiscovery||task.state!=='awaiting_rights'||task.resultVideoId||task.verifiedAt==null||
+            task.selection!=='catalog'||task.catalogOrder!=='channel_sequence'||!config.scopes[task.kind])return null;
+        return ['appHistoryGrant','privateHistoryGrant'].find(field=>coversPublication(config,field,task.kind,task.sourcePublishedBy))||null;
+    }
+    function bindHistoryGrant(task,config,field) {
+        const kind=task.kind;
+        return {historyGrantField:field,historyGrantEpoch:config.historyEpoch[field][kind],state:'authorized',
+            historyGrantProof:{evidence:config[field].evidence,recordedBy:config.historyUpdatedBy?.[field]?.accountId||'',
+                recordedAt:config.historyUpdatedBy?.[field]?.at??null,includeFuture:config[field].includeFuture===true,
+                cutoff:config.historyGrantedAt?.[field]?.[kind]??null}};
+    }
     function taskView(task,config) {
         if (!config || task.orgId!==orgId || task.channelId!==config.channelId || task.coachId!==config.coachId)
             throw fail('YOUTUBE_BINDING_CONFLICT','作品归属与频道配置不一致');
         const {grantEpoch,historyGrantEpoch,historyGrantField,historyGrantProof,...view}=task;
         if(task.selection==='catalog' && task.state==='authorized' && !currentHistoryGrant(task,config))view.state='awaiting_rights';
         if (task.selection==='new' && task.state==='authorized' &&
-            (!config.authorizedNew[task.kind] || grantEpoch!==config.grantEpoch[task.kind])) view.state='awaiting_rights';
+            (!config.scopes[task.kind] || !config.authorizedNew[task.kind] || grantEpoch!==config.grantEpoch[task.kind])) view.state='awaiting_rights';
+        if(pendingCatalogField(task,config))view.state='authorized';
         return {...view,categoryId:task.state==='draft_created'?task.categoryId:config.categoryId};
     }
     function checkTask(task,c,id,kind) {
@@ -217,7 +240,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             if(params.supportsCatalogSampling!==true || !catalogDemand || !existingSource ||
                 typeof params.runId!=='string' || !/^(?:manual_[0-9a-f]{32}|\d{4}-\d\d-\d\d)$/.test(params.runId))
                 throw fail('YOUTUBE_INPUT_INVALID','公开候选必须关联一个有效的执行批次');
-            if(!c.scopes[kind])throw fail('YOUTUBE_SCOPE_DISABLED','该栏目未启用');
+            if(!discoveryScopes(c)[kind])throw fail('YOUTUBE_SCOPE_DISABLED','该栏目未启用');
             if(old)return {success:true,orgId,catalogResult:'duplicate',duplicate:true,task:taskView(old,c)};
             if(params.supportsChannelSequence!==true || params.catalogOrder!=='channel_sequence')
                 throw fail('YOUTUBE_COLLECTOR_UPDATE_REQUIRED','请更新支持按频道顺序采集的 Windows 采集机');
@@ -234,14 +257,11 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             }
             if(params.observedNew===true && (params.scopeEpoch!==c.scopeEpoch?.[kind] || !Number.isInteger(params.scopeEpoch)))
                 throw fail('EDIT_CONFLICT','新增作品的跟踪范围已变更');
-            const field=['appHistoryGrant','privateHistoryGrant'].find(f=>coversPublication(c,f,kind,task.sourcePublishedBy));
+            const field=c.scopes[kind]&&['appHistoryGrant','privateHistoryGrant'].find(f=>coversPublication(c,f,kind,task.sourcePublishedBy));
             if(field){
-                task.historyGrantField=field;task.historyGrantEpoch=c.historyEpoch[field][kind];task.state='authorized';
                 // Only the private task retains the evidence applicable at selection.
-                task.historyGrantProof={evidence:c[field].evidence,recordedBy:c.historyUpdatedBy?.[field]?.accountId||'',
-                    recordedAt:c.historyUpdatedBy?.[field]?.at??null,includeFuture:c[field].includeFuture===true,
-                    cutoff:c.historyGrantedAt?.[field]?.[kind]??null};
-            }else if(params.observedNew===true){
+                Object.assign(task,bindHistoryGrant(task,c,field));
+            }else if(params.observedNew===true && c.scopes[kind]){
                 task.selection='new';
                 task.grantEpoch=c.grantEpoch[kind];
                 if(c.authorizedNew[kind])task.state='authorized';
@@ -256,7 +276,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         }
         if (old && (old.state==='draft_created' || (manual && old.selection==='manual') || (!manual && old.verifiedAt!=null)))
             return {success:true,task:taskView(old,c),duplicate:true};
-        if (!manual && !old && !c.scopes[kind]) throw fail('YOUTUBE_SCOPE_DISABLED','未启用此栏目的新增跟踪');
+        if (!manual && !old && !discoveryScopes(c)[kind]) throw fail('YOUTUBE_SCOPE_DISABLED','未启用此栏目的新增跟踪');
         const selection=manual?'manual':old?.selection||'new', timestamp=now();
         const task={...(old||{}),orgId,channelId:c.channelId,coachId:c.coachId,sourceVideoId:id,kind,selection,
             title:manual?(old?.title||''):params.title.trim(),createdAt:old?.createdAt??timestamp,resultVideoId:'',updatedAt:timestamp};
@@ -271,7 +291,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         }
         else {
             task.verifiedAt=timestamp; task.verifiedBy=actor.accountId; task.grantEpoch=c.grantEpoch[kind];
-            task.state=selection==='manual'||c.authorizedNew[kind]?'authorized':'awaiting_rights';
+            task.state=selection==='manual'||c.scopes[kind]&&c.authorizedNew[kind]?'authorized':'awaiting_rights';
         }
         if (!binding.exists) await configRef(tx,c.channelId).set(c);
         await ref.set(task);
@@ -280,8 +300,17 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     async function authorizedVideo(tx,{channelId,sourceVideoId}) {
         requireOrg({});
         if (typeof sourceVideoId!=='string'||!/^[\w-]{11}$/.test(sourceVideoId)) throw fail('YOUTUBE_SOURCE_INVALID','来源编号无效');
-        const {config:c}=await currentBinding(tx,channelId), task=await get(taskRef(tx,sourceVideoId));
+        const {config:c}=await currentBinding(tx,channelId);
+        let task=await get(taskRef(tx,sourceVideoId));
         if (!task || task.sourceVideoId!==sourceVideoId) throw fail('YOUTUBE_NOT_AUTHORIZED','尚无此来源的已授权作品');
+        // A later explicit channel grant can release matching directory-only
+        // candidates at the existing transactional claim, without per-item editing.
+        const field=pendingCatalogField(task,c);
+        if(field&&task.coachId===c.coachId&&task.orgId===orgId&&task.channelId===c.channelId){
+            const patch={...bindHistoryGrant(task,c,field),updatedAt:now()};
+            await taskRef(tx,sourceVideoId).update(patch);
+            task={...task,...patch};
+        }
         const view=taskView(task,c);
         if (task.verifiedAt==null || !['authorized','draft_created'].includes(view.state))
             throw fail('YOUTUBE_NOT_AUTHORIZED','尚未核实作品的频道、栏目和授权');
@@ -324,11 +353,12 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const eligibleScopes={},snapshot=[],bindings=[];
         for(const c of [...configs].sort((a,b)=>a.channelId.localeCompare(b.channelId))){
             bindings.push([c.channelId,c.coachId,c.revision]);
-            if(!kinds.some(k=>c.scopes[k]))continue;
+            const discovered=discoveryScopes(c);
+            if(!kinds.some(k=>discovered[k]))continue;
             const scope=off();
             for(const k of kinds)scope[k]=c.scopes[k]&&(c.authorizedNew[k]||historyFields.some(f=>c[f]?.[k] && c[f].evidence?.trim()));
             if(kinds.some(k=>scope[k]))eligibleScopes[c.channelId]=scope;
-            snapshot.push([c.channelId,c.coachId,c.revision,c.scopes.videos,c.scopes.shorts]);
+            snapshot.push([c.channelId,c.coachId,c.revision,discovered.videos,discovered.shorts]);
         }
         return {configs,eligibleScopes,grantKey:key('bound',bindings),allKey:key('all',snapshot),eligibleKey:key('eligible',snapshot)};
     }

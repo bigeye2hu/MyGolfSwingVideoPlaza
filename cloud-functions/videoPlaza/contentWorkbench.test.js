@@ -52,10 +52,10 @@ async function fixture(options={}) {
     return {db,staff,service,owner,editor,manager,call,worker,rows,seed,proofFor,importDraft,completeMedia,advance:ms=>{time+=ms;},now:()=>time};
 }
 
-async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL='',linuxDiscoveryKey=''}={}) {
+async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL='',linuxDiscoveryKey='',automaticCatalogDiscovery=false}={}) {
     const channelId='UCaaaaaaaaaaaaaaaaaaaaaa', sourceVideoId='FitDriver01', orgId='test-org';
     let context='', bytes=12345;
-    const f=await fixture({youtubeOrgId:enabled?orgId:'',requireManagedYouTube,linuxDiscoveryKey,uploadSignature:async options=>{
+    const f=await fixture({youtubeOrgId:enabled?orgId:'',requireManagedYouTube,linuxDiscoveryKey,automaticCatalogDiscovery,uploadSignature:async options=>{
         context=options.sourceContext;return {success:true,signature:'test'};
     },mediaInfo:async({fileId})=>({success:true,mediaInfo:{vodURL:'https://1000000001.vod-qcloud.com/'+fileId+'.mp4',
         size:bytes,duration:60,sourceContext:context,coverURL}})});
@@ -73,6 +73,43 @@ async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL
     };
     return {f,call,params,identity,grant,setContext:value=>{context=value;},setBytes:value=>{bytes=value;}};
 }
+
+test('registered authors have both public catalogs followed automatically without expanding material permissions',async()=>{
+    const {f,call,identity}=await youtubeFixture({requireManagedYouTube:true,automaticCatalogDiscovery:true,linuxDiscoveryKey:'catalog-fixture'});
+    const off={videos:false,shorts:false},shorts={videos:false,shorts:true},both={videos:true,shorts:true};
+    const orgId='test-org',sourceVideoId='Shorts00001',other={channelId:identity.channelId,sourceVideoId};
+    const caps={supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true,supportsLinuxDiscovery:true};
+    const op=(name,p={})=>f.call(name,p,f.owner.token);
+    const linux=(name,p={})=>f.call(name,{...p,orgId,discoveryKey:'catalog-fixture',...caps},null);
+    await op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:0,scopes:off,authorizedNew:off});
+    const {config}=await op('GetYouTubeChannelConfig',{coachId:'coach-one'});
+    assert.deepEqual(config.scopes,off);
+    assert.deepEqual(config.discoveryScopes,both);
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:1,startTime:'09:00',expectedRevision:0});
+    const {execution}=await op('RunDailyPlan',{requestId:'auto-catalog-all'});
+    const manifest=await linux('LinuxDiscoveryPlan');
+    assert.deepEqual(manifest.configs[0].scopes,both);
+    assert.deepEqual(manifest.configs[0].authorizedNew,off);
+    const selected=await linux('LinuxDiscoveryItem',{...other,kind:'shorts',title:'Public reference',sourcePublishedBy:f.now()-1000,
+        configRevision:1,selection:'catalog',catalogOrder:'channel_sequence',runId:execution.runId,catalogScopeKey:manifest.catalogDemand.scopeKey});
+    assert.equal(selected.task.state,'awaiting_rights');
+    await assert.rejects(call('ClaimYouTubeDailySlot',{orgId,...other}),{code:'YOUTUBE_NOT_AUTHORIZED'});
+    await op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:1,scopes:shorts,authorizedNew:off,
+        appHistoryGrant:{...shorts,includeFuture:false,evidence:'verified synthetic fixture license'}});
+    assert.equal((await linux('LinuxDiscoveryPlan')).tasks[0].state,'authorized');
+    await call('HeartbeatYouTubeCollector',{orgId,...caps,ready:true,scanned:true,available:1});
+    const claimed=await call('ClaimYouTubeDailySlot',{orgId,...other});
+    assert.equal(claimed.permitted,true);
+    const [stored]=await f.rows('plaza_youtube_tasks');
+    assert.equal(stored.historyGrantField,'appHistoryGrant');
+    assert.equal(stored.historyGrantProof.evidence,'verified synthetic fixture license');
+    await op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:2,scopes:off,authorizedNew:off});
+    const after=await linux('LinuxDiscoveryPlan');
+    assert.deepEqual(after.configs[0].scopes,both);
+    assert.equal(after.configs[0].appHistoryGrant.shorts,false);
+    assert.equal(after.tasks[0].state,'awaiting_rights');
+    await assert.rejects(call('ClaimYouTubeDailySlot',{orgId,...other}),{code:'YOUTUBE_NOT_AUTHORIZED'});
+});
 
 test('cloud batch discovers history and a later upload without Windows; delivery keeps one FileId and public result per item',async t=>{
     const {scanOnce}=await import('../../collectors/linux/discovery.mjs');

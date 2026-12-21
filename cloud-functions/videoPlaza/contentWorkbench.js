@@ -38,13 +38,13 @@ const REVIEW_BLOCKS=new Set(['hidden','rejected','blocked','removed']);
 const manualQuality=review=>['manual','manual_review'].includes(review?.source);
 const qualityValue=review=>{const value=review?.qualityScore;return (typeof value==='number'||typeof value==='string'&&!!value.trim())&&Number.isFinite(Number(value))?Number(value):null;};
 
-function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar,linuxDiscoveryKey='' } = {}) {
+function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar,linuxDiscoveryKey='',automaticCatalogDiscovery=false } = {}) {
     youtubeOrgId=typeof youtubeOrgId==='string' && youtubeOrgId.length<=160 ? youtubeOrgId.trim() : '';
     const learning=createClassificationLearning(db,{now,audit});
     const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube,linuxDiscovery:!!linuxDiscoveryKey,searchScopes:tx=>youtubeChannels.searchScopes(tx),
         revokedSources:(tx,ids,configs)=>youtubeChannels.revokedSources(tx,ids,configs)});
     const youtubeChannels=createYouTubeChannels(db,{orgId:youtubeOrgId,now,authorizedTransaction,uploadAvatar,discoverLinkedChannels:requireManagedYouTube,
-        catalogDemand:daily.catalogDemand,existingSource:existingYoutubeSource,linuxDiscovery:!!linuxDiscoveryKey});
+        catalogDemand:daily.catalogDemand,existingSource:existingYoutubeSource,linuxDiscovery:!!linuxDiscoveryKey,automaticCatalogDiscovery});
     const questions=createContentQuestions(db,{now,audit,authorizedTransaction,videoView,mutation:learning.mutation,saveMutation:learning.saveMutation});
     const mediaHealth=createMediaHealthService(db,{now,mediaInfo,validateProof:assertProof,prepareRepairIn:prepareHealthRepairIn,applyVerifiedIn:applyHealthVerifiedIn,audit});
     let initialization;
@@ -439,6 +439,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
     }
     async function dailyStatus(execution,includeItems) {
         const result=await daily.status(execution,includeItems===true);
+        if(automaticCatalogDiscovery)result.automaticCatalogDiscovery=true;
         if(includeItems!==true)return result;
         const runs=[result.day,result.manualRun].filter(Boolean);
         const refs=runs.flatMap(run=>run.itemRefs||[]);
