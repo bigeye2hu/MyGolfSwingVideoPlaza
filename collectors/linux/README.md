@@ -11,7 +11,7 @@
 正式 Linux 已验证 TikHub 服务端的 cURL 调用：使用原抖音账号的现有 Token 查询账号权限、Louis 普通视频及 Shorts 均成功。直接访问 YouTube 与使用 Python urllib 的旧测试不能代表这个接入方式。TikHub 目录模式不请求视频流、不改变发布条件。
 
 1. 保留旧云函数版本、管理页、Windows 程序和两个站点的状态目录。在测试组织部署新版云函数及管理页，先不设 `PLAZA_DISCOVERY_OWNER`，Windows 行为不变。不要拷贝或清空生产队列。
-2. Windows 更新本仓库对应版本，保留原工作台绑定和媒体目录。从 `collectors/windows` 执行 `node workbench-sync.mjs check` 确认仍能读自己的组织，再执行 `node station.mjs status`。先更新 Windows，旧版客户端不能在 Linux 模式下继续领清单。
+2. Windows 更新本仓库对应版本，保留原工作台绑定和媒体目录。从 `collectors/windows` 执行 `node workbench-sync.mjs check` 确认仍能读自己的组织，再执行 `node station.mjs status`。先更新 Windows，旧版客户端不能在 Linux 模式下继续领清单。先部署新版云函数、保持 Windows 模式，等待 `GetDailyPlan` 同时返回 `windowsOnline:true` 与 `windowsSupportsLinuxDiscovery:true` 再切换；`false` 代表近期心跳未声明兼容，`null` 代表还没有近期回执。不要把普通在线状态当成版本验收。
 3. 在目录服务实际运行用户的环境核对 Node 24+、`node -e "require('node:sqlite')"`、curl、systemd 可用；确认能读取测试频道，而不是仅获得 HTTP 200。使用 TikHub 时，在服务专用环境文件设置 `PLAZA_DISCOVERY_PROVIDER=tikhub`、`PLAZA_TIKHUB_TOKEN`（支持 YouTube Web V2 的服务密钥）。先运行下面的只读验证，再跑单频道验收。未设置 provider 时沿用直接公开目录方式。
 4. Linux 部署此版本到 `/opt/video-plaza`，保留 `collectors/linux` 和它导入的 `collectors/windows` 目录结构。将随附的 `plaza-discovery.service` 和 `plaza-discovery.timer` 安装到 systemd 系统单元目录。该服务只需要公开目录和工作台，不需要 VOD、管理员或分类模型密钥。
 5. 把专用随机密钥通过部署系统分别注入云函数和服务。服务读取 root 专有、权限 0600 的 `/etc/huibei/plaza-discovery.env`：`PLAZA_DISCOVERY_ENDPOINT`（工作台使用的完整云函数 HTTPS 地址，不是后台 HTML）、`PLAZA_DISCOVERY_ORG`、`PLAZA_LINUX_DISCOVERY_KEY`。云函数使用相同的 `PLAZA_LINUX_DISCOVERY_KEY`、已绑定的 YouTube 组织，以及 `PLAZA_DISCOVERY_OWNER=linux`。不要在聊天、命令参数、Git 或工单里传密钥。

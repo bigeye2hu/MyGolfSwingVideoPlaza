@@ -116,11 +116,15 @@ test('cloud batch discovers history and a later upload without Windows; delivery
         assert.equal(report.state,'selected');assert.equal(report.runId,execution.runId);
         const status=await op('GetDailyPlan',{});
         assert.equal(status.windowsOnline,false);assert.equal(status.manualRun.catalogSelected,1);
+        assert.equal(status.windowsSupportsLinuxDiscovery,null);
         assert.equal(status.manualRun.published.youtube,0);assert.equal(status.discoveryReport.state,'selected');
         const manifest=await call('GetYouTubeCollectorManifest',{orgId,...caps});
         assert.equal(manifest.catalogDemand,null);assert.equal(manifest.tasks.find(t=>t.sourceVideoId===id).discoveryOwner,'linux');
         await assert.rejects(call('ConfirmYouTubeDiscovery',{...source,selection:'catalog',kind:'videos'}),{code:'DISCOVERY_MOVED'});
+        await call('HeartbeatYouTubeCollector',{orgId,ready:true,scanned:true,available:1});
+        assert.equal((await op('GetDailyPlan',{})).windowsSupportsLinuxDiscovery,false);
         await call('HeartbeatYouTubeCollector',{orgId,...caps,ready:true,scanned:true,available:1});
+        assert.equal((await op('GetDailyPlan',{})).windowsSupportsLinuxDiscovery,true);
         assert.equal((await call('ClaimYouTubeDailySlot',{orgId,...source})).permitted,true);
         await call('GetYouTubeUploadSignature',source);
         const media={...params,...source,title:id,vodFileId:'fixture-'+id};

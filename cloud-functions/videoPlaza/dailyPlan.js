@@ -342,7 +342,9 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             if(!target)throw failure('RUN_NOT_FOUND','没有找到此次执行记录，请刷新状态');
             receipt={execution:{...execution,run:{...view(target),didRun:!!target.startedAt}}};
         }
-        return {success:true,...receipt,settings:{...settings,douyinEnabled:legacy?.enabled!==false},runWindowClosed,windowsOnline:online,latestHeartbeatAt:heartbeat.seenAt||null,day:today,manualRun:manual?view(manual):null,
+        const freshHeartbeat=Number.isFinite(heartbeat.seenAt)&&now()>=heartbeat.seenAt&&now()-heartbeat.seenAt<=onlineWindow;
+        return {success:true,...receipt,settings:{...settings,douyinEnabled:legacy?.enabled!==false},runWindowClosed,windowsOnline:online,latestHeartbeatAt:heartbeat.seenAt||null,
+            windowsSupportsLinuxDiscovery:freshHeartbeat?heartbeat.supportsLinuxDiscovery===true:null,day:today,manualRun:manual?view(manual):null,
             discoveryOwner:linuxDiscovery?'linux':'windows',discoveryReport:linuxDiscovery?await read(db,'linux_catalog_status'):null,
             recentDays:recent.filter(r=>r?.state==='settled').slice(0,7).map(view)};
     }
@@ -391,7 +393,8 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 await put(tx,exhausted,{...run,catalogExhaustedAt:now()});
         }
         await put(tx,'daily_windows',{seenAt:now(),ready:params.ready,scanned:params.scanned,available:params.available,
-            ...(support?{supportsCatalogSampling:true}:{}),...(scoped?{supportsEligibleScopes:true}:{})});
+            ...(support?{supportsCatalogSampling:true}:{}),...(scoped?{supportsEligibleScopes:true}:{}),
+            supportsLinuxDiscovery:params.supportsLinuxDiscovery===true});
         return {dailyManaged:requireManagedYouTube||!!(await read(tx,'daily_settings')),day:dateAt(now())};
     }
     async function reserve(tx,platform,source,preferredRunId) {
