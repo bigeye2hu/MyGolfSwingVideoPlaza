@@ -389,7 +389,7 @@ python run.py --daemon</code>
 // ============================================================
 // Config
 // ============================================================
-const API_URL = 'https://mygolfswingapp-9g2izywqa8ac3f5b-1259543736.ap-shanghai.app.tcloudbase.com/videoPlaza';
+const API_URL = document.querySelector('meta[name="plaza-api-url"]')?.content || '/videoPlaza';
 let adminKey = '';
 
 // Cached data
@@ -462,14 +462,16 @@ function showApp() {
   loadAll();
 }
 
-// 使用会话缓存恢复登录；不要在静态页面里写死管理密钥
-(function() {
-  const saved = sessionStorage.getItem('plaza_admin_key');
-  if (saved) {
-    adminKey = saved;
+// 仅复用本次浏览器会话中已经验证过的密码，不在页面代码中保存管理密码。
+(async function() {
+  const savedKey = sessionStorage.getItem('plaza_admin_key') || '';
+  if (!savedKey) return;
+  try {
+    await api('adminAuth', { adminKey: savedKey });
+    adminKey = savedKey;
     showApp();
-  } else {
-    document.getElementById('loginScreen').style.display = 'flex';
+  } catch {
+    sessionStorage.removeItem('plaza_admin_key');
   }
 })();
 
