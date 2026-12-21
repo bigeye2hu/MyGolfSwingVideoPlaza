@@ -130,6 +130,12 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const pointer=await read(tx,'latest_manual_run');
         return pointer ? read(tx,pointer.runId) : null;
     }
+    async function allowsDouyin(tx,run) {
+        if((await optional(tx.collection('plaza_auto_fill').doc('config')))?.enabled!==false)return true;
+        // Selecting zero for the daily Douyin plan also disables the legacy
+        // schedule. An explicitly requested extra batch is a separate quota.
+        return run?.runMode==='extra'&&run.goal?.douyin>0&&(await read(tx,'daily_settings'))?.douyinCount===0;
+    }
     async function reconcileGrants(tx,run,scope) {
         if(!revokedSources || run?.state!=='running')return false;
         const reserves=Object.values(run.slots).filter(s=>s.platform==='youtube' && s.phase==='reserved');
@@ -219,12 +225,12 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
     async function discoveryRun(tx,preferred) {
         const {settings,day,heartbeat,online}=await context(tx);
         if(!settings.revision)return {managed:false};
-        if((await optional(tx.collection('plaza_auto_fill').doc('config')))?.enabled===false)return {managed:true};
         const manual=await latestManual(tx);
         const activeDay=settings.enabled && now()<closeAt(day.date)?day:null;
         const ordered=manual?.runId===preferred?[manual,activeDay]:[activeDay,manual];
         for(const run of ordered){
             if(run?.state!=='running')continue;
+            if(!await allowsDouyin(tx,run))continue;
             const used=balance(run,online,heartbeat);
             if(run.allocated.douyin>used.douyin)return {managed:true,id:run.runId||run.date};
         }
@@ -232,16 +238,21 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
     }
     // All operators share one active independent run. Keep a request receipt
     // even after it finishes, so a retry after a lost HTTP response is safe.
-    async function start(tx,requestId) {
+    async function start(tx,requestId,{mode,douyinCount,youtubeCount}={}) {
         if(requestId!==undefined && (typeof requestId!=='string'||!/^[a-z0-9_-]{8,80}$/i.test(requestId)))
             throw failure('INVALID_RUN_REQUEST','执行请求编号无效');
+        if(mode!==undefined&&!['daily','independent'].includes(mode))throw failure('INVALID_RUN_REQUEST','不支持的执行方式');
+        const independent=mode==='independent';
+        if(!independent&&(douyinCount!==undefined||youtubeCount!==undefined))throw failure('INVALID_DAILY_PLAN','仅额外批次可单独指定数量');
         const receipt=requestId && 'run_request_'+hash(requestId);
         const prior=receipt && await read(tx,receipt);
         if(prior)return {...prior,reused:true};
         const {settings,day,online,heartbeat}=await context(tx);
         if(!settings.revision||!settings.total)throw failure('DAILY_PLAN_REQUIRED','请先保存各平台的采集条数');
+        const batchSettings=independent&&(douyinCount!==undefined||youtubeCount!==undefined)
+            ?validate({enabled:true,startTime:settings.startTime,douyinCount,youtubeCount},true):settings;
         let execution;
-        if(settings.enabled && now()<closeAt(day.date) && !(requestId && day.startedAt && !view(day).shortfall)) {
+        if(!independent && settings.enabled && now()<closeAt(day.date) && !(requestId && day.startedAt && !view(day).shortfall)) {
             execution={kind:'daily',runId:day.date,reused:day.state==='running'};
             await change(tx,{trigger:'manual'});
         } else {
@@ -249,8 +260,8 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             const reused=run?.state==='running';
             if(!reused) {
                 const runId='manual_'+randomBytes(16).toString('hex');
-                run={...newDay(day.date,settings),recordType:'manual_run',runId,state:'running',trigger:'manual',
-                    startedAt:now(),windowsUnavailableAtStart:!online,total:settings.total};
+                run={...newDay(day.date,batchSettings),recordType:'manual_run',runId,state:'running',trigger:'manual',
+                    startedAt:now(),windowsUnavailableAtStart:!online,total:batchSettings.total,...(independent?{runMode:'extra'}:{})};
                 balance(run,online,heartbeat);
                 await put(tx,runId,run);
                 await put(tx,'latest_manual_run',{runId});
@@ -418,7 +429,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const admit=async({day,settings,online,heartbeat})=>{
             if(day.slots[k])return true;
             if(!settings.enabled||day.state!=='running'||platform==='youtube'&&!online)return false;
-            if(platform==='douyin'&&(await optional(tx.collection('plaza_auto_fill').doc('config')))?.enabled===false)return false;
+            if(platform==='douyin'&&!await allowsDouyin(tx,day))return false;
             if(platform==='youtube' && heartbeat.scanned){
                 const pending=Object.values(day.slots).filter(s=>s.platform===platform && ['reserved','uploading'].includes(s.phase)).length;
                 if(pending>=heartbeat.available)return false;
@@ -527,6 +538,6 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 await put(tx,id,{...day,notice:outcome,deliveryHash:'',retryAt:now()+900000});
         });
     }
-    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reserve,uploadPermit,progress,notify,read,view,discoveryReport};
+    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reserve,uploadPermit,progress,notify,read,view,discoveryReport,allowsDouyin};
 }
 module.exports={createDailyPlan,dateAt,clockAt,closeAt,view,balance,isManualRun};

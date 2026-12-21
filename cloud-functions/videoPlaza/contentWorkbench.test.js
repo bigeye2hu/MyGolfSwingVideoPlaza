@@ -133,14 +133,14 @@ test('cloud batch discovers history and a later upload without Windows; delivery
     assert.equal((await f.call('LinuxDiscoveryResolveHandle',binding,null)).resolved,false);
     await op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:0,scopes:flags,authorizedNew:{videos:false,shorts:false},categoryId:'slice',
         appHistoryGrant:{...flags,includeFuture:true,evidence:'fixture channel'}});
-    await op('SaveDailyPlan',{enabled:false,douyinCount:0,youtubeCount:1,startTime:'09:00',expectedRevision:0});
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:2,startTime:'09:00',expectedRevision:0});
     const uploads=['History0001'];
     const config={orgId,environment:'production',origin:'https://fixture.invalid',bindingId:'linux'};
     const publicApp=require('./contentQuestions').createContentQuestions(f.db);
     for(const id of ['History0001','NewVideo001']){
         if(!uploads.includes(id))uploads.unshift(id);
         f.advance(13*60000);
-        const {execution}=await op('RunDailyPlan',{requestId:'fixture-'+id});
+        const {execution}=await op('RunDailyPlan',{mode:'independent',requestId:'fixture-'+id,douyinCount:0,youtubeCount:1});
         const source={channelId:identity.channelId,sourceVideoId:id};
         await assert.rejects(scanOnce({home,config,call:linux,collect:()=>{throw Error('offline fixture')}}),/offline fixture/);
         const failed=await op('GetDailyPlan',{});
@@ -178,6 +178,7 @@ test('cloud batch discovers history and a later upload without Windows; delivery
             checkpoint:{mediaIntegrity:f.proofFor(mediaTarget),verifiedAsset:asset}});
         const final=await op('GetDailyPlan',{});
         assert.equal(final.manualRun.completed.youtube,1);assert.equal(final.manualRun.published.youtube,1);
+        assert.equal(final.day.didRun,false);assert.deepEqual(final.day.goal,{douyin:0,youtube:2});
         const replay=await call('CommitYouTubeDraft',media);assert.equal(replay.duplicate,true);
         const hits=(await publicApp.publicSearchVideos({keyword:id})).videos;
         assert.deepEqual(hits.map(v=>[v.videoId,v.vodFileId,v.title]),[[draft.video.videoId,media.vodFileId,id+' edited']]);
@@ -776,6 +777,45 @@ test('replaying a dated run receipt after midnight cannot start the new day earl
     const retry=await f.call('RunDailyPlan',{requestId:'morning-click-01'},owner);
     assert.equal(retry.execution.runId,run.execution.runId);assert.equal(retry.execution.run.didRun,true);
     assert.equal(retry.day.didRun,false);assert.notEqual(retry.day.date,retry.execution.run.date);
+});
+test('immediate extra batches before the scheduled time have their own targets and idempotent requests',async()=>{
+    const f=await fixture({independentImmediateRun:true}),op=(n,p={})=>f.call(n,p,f.owner.token);
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:2,startTime:'09:00',expectedRevision:0});
+    const before=await op('GetDailyPlan');assert.equal(before.day.state,'waiting');
+    const first=await op('RunDailyPlan',{mode:'independent',requestId:'extra-first-before-nine',douyinCount:0,youtubeCount:1});
+    assert.equal(first.independentRunSupported,true);
+    assert.equal(first.execution.kind,'manual');assert.equal(first.manualRun.runMode,'extra');
+    assert.deepEqual(first.manualRun.goal,{douyin:0,youtube:1});
+    assert.equal(first.day.state,'waiting');assert.equal(first.day.didRun,false);assert.deepEqual(first.day.goal,{douyin:0,youtube:2});
+    assert.deepEqual(first.settings,before.settings);
+    const replay=await op('RunDailyPlan',{mode:'independent',requestId:'extra-first-before-nine',douyinCount:0,youtubeCount:1});
+    assert.equal(replay.execution.runId,first.execution.runId);
+    const staleClient=await op('RunDailyPlan',{requestId:'extra-client-without-mode'});
+    assert.equal(staleClient.execution.runId,first.execution.runId);assert.equal(staleClient.execution.reused,true);
+    assert.equal(staleClient.day.state,'waiting');
+    await assert.rejects(op('RunDailyPlan',{mode:'independent',requestId:'extra-invalid-zero',douyinCount:0,youtubeCount:0}),{code:'INVALID_DAILY_PLAN'});
+    f.advance(3600000);await f.service.dailyTick();
+    const after=await op('GetDailyPlan');
+    assert.equal(after.day.state,'running');assert.equal(after.day.trigger,'schedule');
+    assert.equal(after.day.startedAt,f.now());assert.deepEqual(after.day.goal,{douyin:0,youtube:2});
+    assert.deepEqual(after.manualRun.goal,{douyin:0,youtube:1});assert.equal(after.manualRun.runId,first.manualRun.runId);
+});
+test('explicit Douyin extra run uses the existing automatic publication checks without enabling the daily Douyin schedule',async()=>{
+    const f=await fixture(),op=(n,p={})=>f.call(n,p,f.owner.token),sourceVideoId='123456789';
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:2,startTime:'09:00',expectedRevision:0});
+    await f.db.collection('plaza_coaches').doc('coach').update({autoFillEnabled:true,externalLinks:[{platform:'douyin',url:'https://www.douyin.com/user/sec-one'}]});
+    const parentTaskId='extra-parent';
+    await f.db.collection(COLLECTIONS.TASKS).doc(parentTaskId).set({taskId:parentTaskId,kind:'author',source:'schedule',status:'completed',coachId:'coach-one',checkpoint:{secUid:'sec-one'}});
+    await f.db.collection(COLLECTIONS.TASKS).doc('extra-candidate').set({taskId:'extra-candidate',kind:'video',source:'schedule',sourceVideoId,parentTaskId,
+        coachId:'coach-one',status:'queued',dailyCandidate:true,createdAt:f.now(),checkpoint:{}});
+    const run=await op('RunDailyPlan',{mode:'independent',requestId:'extra-douyin-only',douyinCount:1,youtubeCount:0});
+    const child=await f.worker('ClaimTask');assert.equal(child.task.dailyDate,run.manualRun.runId);
+    const out=await f.importDraft(child,{title:'Fixture lesson',sourceAwemeId:sourceVideoId,vodFileId:'fixture-extra-file',coachId:'coach-one',
+        categoryId:'slice',sourceAuthorId:'sec-one',coverURL:'https://example.com/cover.jpg',qualityReview:{qualityScore:78}});
+    assert.equal(isPublicVideo(out.video),true);assert.equal(out.task.stage,'published');
+    const p=await op('GetDailyPlan');
+    assert.equal(p.settings.douyinEnabled,false);assert.equal(p.day.didRun,false);assert.deepEqual(p.day.completed,{douyin:0,youtube:0});
+    assert.equal(p.manualRun.state,'completed');assert.deepEqual(p.manualRun.published,{douyin:1,youtube:0});
 });
 test('a manual batch with exhausted sources records its shortfall without changing the daily ledger or sending email',async()=>{
     let mails=0;const f=await fixture({sendShortfall:async()=>{mails++;}});

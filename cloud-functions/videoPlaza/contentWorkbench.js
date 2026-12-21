@@ -38,7 +38,7 @@ const REVIEW_BLOCKS=new Set(['hidden','rejected','blocked','removed']);
 const manualQuality=review=>['manual','manual_review'].includes(review?.source);
 const qualityValue=review=>{const value=review?.qualityScore;return (typeof value==='number'||typeof value==='string'&&!!value.trim())&&Number.isFinite(Number(value))?Number(value):null;};
 
-function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar,linuxDiscoveryKey='',automaticCatalogDiscovery=false } = {}) {
+function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar,linuxDiscoveryKey='',automaticCatalogDiscovery=false,independentImmediateRun=false } = {}) {
     youtubeOrgId=typeof youtubeOrgId==='string' && youtubeOrgId.length<=160 ? youtubeOrgId.trim() : '';
     const learning=createClassificationLearning(db,{now,audit});
     const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube,linuxDiscovery:!!linuxDiscoveryKey,searchScopes:tx=>youtubeChannels.searchScopes(tx),
@@ -439,6 +439,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
     }
     async function dailyStatus(execution,includeItems) {
         const result=await daily.status(execution,includeItems===true);
+        result.independentRunSupported=true;
         if(automaticCatalogDiscovery)result.automaticCatalogDiscovery=true;
         if(includeItems!==true)return result;
         const runs=[result.day,result.manualRun].filter(Boolean);
@@ -1109,8 +1110,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
             if(!settings.enabled||day.state!=='running')return;
             const snapshot=daily.view(day);
             if(day.allocated.douyin<=snapshot.completed.douyin+snapshot.inFlight.douyin)return;
-            const scheduled=await optional(tx.collection('plaza_auto_fill').doc('config'));
-            if(scheduled?.enabled===false){day.douyinExhausted=true;return;}
+            if(!await daily.allowsDouyin(tx,day)){day.douyinExhausted=true;return;}
             const coaches=eligible;
             const queueCount=await tx.collection(COLLECTIONS.TASKS).where({dailyCandidate:true,status:'queued'}).limit(1).get();
             if(queueCount.data.length){day.douyinExhausted=false;return;}
@@ -1347,13 +1347,13 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                 const draft=await storeDraft(tx,input,
                     {taskId:current.taskId,mediaProof:proof,mediaTarget:target});
                 video=draft.video;saved.resultVideoId=video.videoId;saved.duplicate=draft.duplicate;
-                if(scheduled&&isManualRun(current.dailyDate)){
+                const manual=scheduled&&isManualRun(current.dailyDate)?await daily.read(tx,current.dailyDate):null;
+                if(scheduled&&isManualRun(current.dailyDate)&&manual?.runMode!=='extra'){
                     saved.stage=draft.duplicate?'existing_content':'pending_review';
                 }else if(scheduled&&!draft.duplicate){
                     const parent=current.parentTaskId&&await optional(tx.collection(COLLECTIONS.TASKS).doc(current.parentTaskId));
                     const coach=current.coachId&&await byId(TABLE.coaches,current.coachId,'id',tx);
-                    const config=await optional(tx.collection('plaza_auto_fill').doc('config'));
-                    const issue=config?.enabled===false?'自动采集已关闭':!coach||coach.autoFillEnabled===false?'作者未启用自动采集':
+                    const issue=!await daily.allowsDouyin(tx,manual)?'自动采集已关闭':!coach||coach.autoFillEnabled===false?'作者未启用自动采集':
                         parent?.source!=='schedule'||parent.kind!=='author'||parent.coachId!==video.coachId||current.coachId!==video.coachId||
                         !video.sourceAuthorId||parent.checkpoint?.secUid!==video.sourceAuthorId?'来源作者不匹配':
                         REVIEW_BLOCKS.has(input.qualityReview?.status)||REVIEW_BLOCKS.has(input.qualityStatus)||REVIEW_BLOCKS.has(input.contentMetadata?.reviewStatus)?'内容初筛受限':
@@ -1482,7 +1482,8 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
             await authorizedTransaction(actor,'ingestion.manage',tx=>daily.save(tx,params));
             return dailyStatus(null,params.includeItems);
         case 'RunDailyPlan': {
-            const execution=await authorizedTransaction(actor,'ingestion.manage',tx=>daily.start(tx,params.requestId));
+            const mode=params.mode===undefined&&independentImmediateRun?'independent':params.mode;
+            const execution=await authorizedTransaction(actor,'ingestion.manage',tx=>daily.start(tx,params.requestId,{mode,douyinCount:params.douyinCount,youtubeCount:params.youtubeCount}));
             await dispatchDaily('manual',execution);
             return dailyStatus(execution,params.includeItems);
         }
