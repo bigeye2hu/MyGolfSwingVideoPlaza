@@ -1,4 +1,5 @@
 import ast
+from copy import deepcopy
 from html.parser import HTMLParser
 import json
 import os
@@ -6,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import Mock, call
 from urllib.parse import urlsplit
 
 
@@ -94,3 +96,44 @@ class WorkerChecks(unittest.TestCase):
         match = self.worker.match_coach({"author": "Test Coach"}, {},
                                         {"coaches": [{"id": "other", "name": "Test Coach"}]})
         self.assertFalse(match["id"])
+
+    def run_channel_fixture(self, pages, checkpoint, existing, quota):
+        pipeline, lease = Mock(), Mock()
+        pipeline.author_page.side_effect = lambda channel, cursor: pages[cursor]
+        inserted = []
+
+        def receipt(**changes):
+            for row in changes.get("enqueueVideos", []):
+                source_id = row["sourceVideoId"]
+                if source_id not in existing:
+                    existing.add(source_id)
+                    inserted.append(source_id)
+                    return {"enqueuedCount": 1}
+            return {"enqueuedCount": 0}
+
+        lease.update.side_effect = receipt
+        worker = self.worker.Worker(None, pipeline=pipeline)
+        worker.process_author({
+            "source": "schedule", "url": "https://www.douyin.com/user/fixture",
+            "checkpoint": {"secUid": "fixture", **checkpoint}, "maxVideos": quota,
+        }, lease)
+        self.assertEqual(lease.update.call_args.kwargs["stage"], "discovered")
+        final = deepcopy(lease.update.call_args.kwargs["checkpoint"])
+        return inserted, pipeline.author_page.call_args_list, final
+
+    def test_duplicate_latest_page_continues_at_history_cursor(self):
+        pages = {0: ([{"aweme_id": "101"}], 9, True),
+                 37: ([{"aweme_id": "202"}, {"aweme_id": "203"}], 48, True)}
+        inserted, reads, final = self.run_channel_fixture(pages, {"maxCursor": 37}, {"101"}, 1)
+        self.assertEqual(reads, [call("fixture", 0), call("fixture", 37)])
+        self.assertEqual(inserted, ["202"])
+        self.assertEqual(final["taskEnqueued"], 1)
+        self.assertEqual(final["maxCursor"], 48)
+        self.assertEqual(final["pendingVideos"], [{"aweme_id": "203"}])
+
+    def test_finished_history_does_not_disable_new_uploads(self):
+        pages = {0: ([{"aweme_id": "301"}, {"aweme_id": "101"}], 9, True)}
+        inserted, reads, final = self.run_channel_fixture(pages, {"exhausted": True}, {"101"}, 2)
+        self.assertEqual(reads, [call("fixture", 0)])
+        self.assertEqual(inserted, ["301"])
+        self.assertTrue(final["exhausted"])
