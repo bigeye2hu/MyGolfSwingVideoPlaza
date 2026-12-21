@@ -79,7 +79,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     }
     function initialConfig(coachId,channelId) {
         return {orgId,coachId,channelId,channelUrl:'https://www.youtube.com/'+(channels.get(channelId)||'channel/'+channelId),
-            revision:0,scopes:{videos:discoverLinkedChannels,shorts:false},authorizedNew:off(),categoryId:'',
+            revision:0,scopes:{videos:discoverLinkedChannels,shorts:discoverLinkedChannels},authorizedNew:off(),categoryId:'',
             grantEpoch:{videos:0,shorts:0},scopeEpoch:{videos:0,shorts:0}};
     }
     async function coachBinding(tx,coachId,directory) {
@@ -97,7 +97,10 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const current=await get(configRef(tx,channelId));
         if (current && (current.orgId!==orgId||current.coachId!==coachId||current.channelId!==channelId))
             throw fail('YOUTUBE_BINDING_CONFLICT','这个频道已关联到另一位教练');
-        return {exists:!!current,config:current||initialConfig(coachId,channelId)};
+        // Revision zero is an implicit default, never an operator's saved scope selection.
+        const config=current && discoverLinkedChannels && current.revision===0?
+            {...current,scopes:{videos:true,shorts:true}}:current||initialConfig(coachId,channelId);
+        return {exists:!!current,config};
     }
     async function currentBinding(tx,channelId,directory) {
         if (!/^UC[\w-]{22}$/.test(channelId||'')) throw fail('YOUTUBE_CHANNEL_UNSUPPORTED','频道编号无效');
@@ -112,6 +115,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     }
     function presentConfig(config,worker=false) {
         const {grantEpoch,historyEpoch,historyGrantedAt,historyUpdatedBy,...publicFields}=config;
+        if(discoverLinkedChannels)publicFields.catalogCollection=true;
         for(const field of historyFields){
             const grant=config[field]||emptyHistoryGrant();
             const scope={videos:grant.videos,shorts:grant.shorts,includeFuture:grant.includeFuture===true};
@@ -134,10 +138,32 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             task.historyGrantEpoch!==config.historyEpoch?.[field]?.[task.kind])return null;
         return {field,evidence:config[field].evidence};
     }
+    function sourceRestricted(task) {
+        return task.deleted===true||task.blocked===true||task.isBlocked===true||
+            ['restricted','expired'].includes(task.rightsStatus)||
+            ['hidden','withdrawn','blocked','removed','rejected','deleted','offline'].some(state=>[task.state,task.status,task.moderationStatus].includes(state));
+    }
+    function collectedTask(task,config) {
+        if(!discoverLinkedChannels || !['catalog','new'].includes(task.selection) || !kinds.includes(task.kind) ||
+            !validTimestamp(task.verifiedAt) || !task.title?.trim() || sourceRestricted(task) ||
+            task.privateReviewOnly===true || task.historyGrantField || task.historyGrantProof || task.rightsEvidence)return false;
+        if(task.state==='draft_created')return task.collectionPolicy==='registered_channel';
+        return config.scopes[task.kind] && ['awaiting_rights','eligible'].includes(task.state) && !task.resultVideoId;
+    }
     function taskView(task,config) {
         if (!config || task.orgId!==orgId || task.channelId!==config.channelId || task.coachId!==config.coachId)
             throw fail('YOUTUBE_BINDING_CONFLICT','作品归属与频道配置不一致');
         const {grantEpoch,historyGrantEpoch,historyGrantField,historyGrantProof,...view}=task;
+        if(collectedTask(task,config)){
+            view.collectionEligible=true;
+            if(task.state!=='draft_created')view.state='eligible';
+            if(task.catalogOrder!=='channel_sequence'||task.selection!=='catalog'){
+                view.legacyDiscovery=true;
+                view.originalSelection=task.selection;
+                view.originalCatalogOrder=task.catalogOrder||'';
+                view.selection='catalog';view.catalogOrder='channel_sequence';
+            }
+        }else if(view.state==='eligible'||sourceRestricted(task))view.state='awaiting_rights';
         if(task.selection==='catalog' && task.state==='authorized' && !currentHistoryGrant(task,config))view.state='awaiting_rights';
         if (task.selection==='new' && task.state==='authorized' &&
             (!config.authorizedNew[task.kind] || grantEpoch!==config.grantEpoch[task.kind])) view.state='awaiting_rights';
@@ -157,8 +183,8 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     }
     async function save(tx,params,actor) {
         const {config:c,exists}=await coachBinding(tx,params.coachId);
-        const scopes=scopeFlags(params.scopes), authorizedNew=scopeFlags(params.authorizedNew);
-        if (kinds.some(k=>authorizedNew[k]&&!scopes[k])) throw fail('YOUTUBE_INPUT_INVALID','仅能授权已跟踪栏目的新增作品');
+        const scopes=scopeFlags(params.scopes), authorizedNew=params.authorizedNew===undefined?{...c.authorizedNew}:scopeFlags(params.authorizedNew);
+        if (params.authorizedNew!==undefined&&kinds.some(k=>authorizedNew[k]&&!scopes[k]&&!c.authorizedNew[k])) throw fail('YOUTUBE_INPUT_INVALID','仅能授权已跟踪栏目的新增作品');
         const categoryId=params.categoryId===undefined?c.categoryId:params.categoryId;
         if(categoryId!=='' && !await usableCategory(tx,categoryId))throw fail('CATEGORY_REQUIRED','请选择有效的二级分类');
         const grants={},historyEpoch={...c.historyEpoch},historyGrantedAt={...c.historyGrantedAt},historyUpdatedBy={...c.historyUpdatedBy};
@@ -238,12 +264,16 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
                 task.historyGrantProof={evidence:c[field].evidence,recordedBy:c.historyUpdatedBy?.[field]?.accountId||'',
                     recordedAt:c.historyUpdatedBy?.[field]?.at??null,includeFuture:c[field].includeFuture===true,
                     cutoff:c.historyGrantedAt?.[field]?.[kind]??null};
-            }else if(params.observedNew===true){
+            }else if(params.observedNew===true && c.authorizedNew[kind]){
                 task.selection='new';
                 task.grantEpoch=c.grantEpoch[kind];
-                if(c.authorizedNew[kind])task.state='authorized';
+                task.state='authorized';
+            }else if(discoverLinkedChannels){
+                task.state='eligible';task.collectionPolicy='registered_channel';
+            }else if(params.observedNew===true){
+                task.selection='new';task.grantEpoch=c.grantEpoch[kind];
             }
-            const demand=await catalogDemand(tx,params.runId,id,task.state==='authorized',
+            const demand=await catalogDemand(tx,params.runId,id,['authorized','eligible'].includes(task.state),
                 params.supportsEligibleScopes===true,null,params.catalogScopeKey);
             if(!demand)return {success:true,orgId,catalogResult:'quota_full'};
             if(demand.outsideGrant)return {success:true,orgId,catalogResult:'outside_grant'};
@@ -280,8 +310,14 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const {config:c}=await currentBinding(tx,channelId), task=await get(taskRef(tx,sourceVideoId));
         if (!task || task.sourceVideoId!==sourceVideoId) throw fail('YOUTUBE_NOT_AUTHORIZED','尚无此来源的已授权作品');
         const view=taskView(task,c);
-        if (task.verifiedAt==null || !['authorized','draft_created'].includes(view.state))
-            throw fail('YOUTUBE_NOT_AUTHORIZED','尚未核实作品的频道、栏目和授权');
+        if (task.verifiedAt==null || !['authorized','eligible','draft_created'].includes(view.state))
+            throw fail('YOUTUBE_NOT_AUTHORIZED','作品尚未核实、栏目已停用或使用范围受限');
+        if(view.collectionEligible){
+            const app=coversPublication(c,'appHistoryGrant',task.kind,task.sourcePublishedBy);
+            const privateOnly=coversPublication(c,'privateHistoryGrant',task.kind,task.sourcePublishedBy) ||
+                (task.selection==='new' && c.authorizedNew[task.kind]);
+            return {...view,autoPublishCatalog:!!c.scopes[task.kind]&&(app||!privateOnly)};
+        }
         const grant=currentHistoryGrant(task,c);
         return grant?{...view,rightsEvidence:grant.evidence,autoPublishCatalog:grant.field==='appHistoryGrant'}:view;
     }
@@ -293,7 +329,8 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const {channelId,sourceVideoId}=grant;
         const view=await authorizedVideo(tx,{channelId,sourceVideoId});
         if (!resultVideoId || (view.resultVideoId && view.resultVideoId!==resultVideoId)) throw fail('MEDIA_IDENTITY_CONFLICT','作品已绑定其他草稿');
-        if (view.state!=='draft_created') await taskRef(tx,sourceVideoId).update({state:'draft_created',resultVideoId,categoryId:view.categoryId,updatedAt:now()});
+        if (view.state!=='draft_created') await taskRef(tx,sourceVideoId).update({state:'draft_created',resultVideoId,categoryId:view.categoryId,updatedAt:now(),
+            ...(view.collectionEligible?{collectionPolicy:'registered_channel'}:{})});
     }
     async function workerChannels(tx) {
         const configs=[],issues=[];
@@ -323,11 +360,12 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             bindings.push([c.channelId,c.coachId,c.revision]);
             if(!kinds.some(k=>c.scopes[k]))continue;
             const scope=off();
-            for(const k of kinds)scope[k]=c.scopes[k]&&(c.authorizedNew[k]||historyFields.some(f=>c[f]?.[k] && c[f].evidence?.trim()));
+            for(const k of kinds)scope[k]=c.scopes[k]&&(discoverLinkedChannels||c.authorizedNew[k]||historyFields.some(f=>c[f]?.[k] && c[f].evidence?.trim()));
             if(kinds.some(k=>scope[k]))eligibleScopes[c.channelId]=scope;
             snapshot.push([c.channelId,c.coachId,c.revision,c.scopes.videos,c.scopes.shorts]);
         }
-        return {configs,eligibleScopes,grantKey:key('bound',bindings),allKey:key('all',snapshot),eligibleKey:key('eligible',snapshot)};
+        const version=discoverLinkedChannels?'channel-collection:':'';
+        return {configs,eligibleScopes,grantKey:key(version+'bound',bindings),allKey:key(version+'all',snapshot),eligibleKey:key(version+'eligible',snapshot)};
     }
     async function revokedSources(tx,ids,configs) {
         const bindings=new Map(configs.map(c=>[c.channelId,c])),revoked=new Set();
@@ -337,7 +375,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
                 .where({orgId,sourceVideoId:db.command.in(list)}).limit(list.length).get();
             for(const task of data) {
                 const config=bindings.get(task.channelId);
-                if(!config || task.coachId!==config.coachId || !['authorized','draft_created'].includes(taskView(task,config).state))
+                if(!config || task.coachId!==config.coachId || !['authorized','eligible','draft_created'].includes(taskView(task,config).state))
                     revoked.add(task.sourceVideoId);
             }
         }
@@ -352,7 +390,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         // Even an empty directory needs the run ID to acknowledge that its scan is exhausted.
         const ordered=!!catalog && params.supportsChannelSequence===true;
         const scope=ordered && params.supportsEligibleScopes===true?await searchScopes(tx,configs):null;
-        const catalogFields={...(worker?{supportsHandleResolution:true}:{}),...(ordered?
+        const catalogFields={...(worker?{supportsHandleResolution:true,supportsChannelCollection:discoverLinkedChannels}:{}),...(ordered?
             {supportsChannelSequence:true,catalogDemand:await catalogDemand(tx,undefined,undefined,false,!!scope,scope)}:
             catalog?{catalogDemand:null}:{})};
         if (worker && !configs.length) return {success:true,orgId,configs:[],tasks:[],issues,total:0,page,pageSize,aiClassificationEnabled:true,...catalogFields};
@@ -373,7 +411,11 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             if(skip>=count){skip-=count;continue;}
             if(tasks.length<pageSize){
                 const {data}=await query().orderBy('_id','asc').skip(skip).limit(pageSize-tasks.length).get();
-                tasks.push(...data.map(row=>taskView(clean(row),config)));
+                for(const row of data){
+                    const view=taskView(clean(row),config);
+                    if(worker && params.supportsChannelCollection!==true && view.state==='eligible')view.state='awaiting_rights';
+                    tasks.push(view);
+                }
             }
             skip=0;
         }

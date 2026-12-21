@@ -213,7 +213,7 @@ function catalogTurn(rotation,configs,demand){
       if(checked.has(id))continue
       const scopes={}
       for(const kind of ['videos','shorts']){
-        const deliverable=Boolean(config.authorizedNew?.[kind]||config.privateHistoryGrant?.[kind]||config.appHistoryGrant?.[kind])
+        const deliverable=Boolean(config.catalogCollection||config.authorizedNew?.[kind]||config.privateHistoryGrant?.[kind]||config.appHistoryGrant?.[kind])
         const included=group==='eligible'?demand.eligibleScopes[id]?.[kind]:deliverable===(group==='preferred')
         scopes[kind]=Boolean(config.scopes[kind] && included)
       }
@@ -251,7 +251,7 @@ export async function submitCatalogCandidates({home,config,call,initialDemand,is
       rotation.arrange(channel.channelId,order[0])
       for(const kind of order){
         const epoch=channel.scopeEpoch[kind],retries=rotation.retries(channel.channelId,kind,epoch)
-        const newOnly=demand.eligibleScopes && channel.authorizedNew?.[kind]===true &&
+        const newOnly=demand.eligibleScopes && !channel.catalogCollection && channel.authorizedNew?.[kind]===true &&
           channel.privateHistoryGrant?.[kind]===false && channel.appHistoryGrant?.[kind]===false
         // Retry an unconfirmed watch page even if pagination has since moved on.
         const it=(function*(){

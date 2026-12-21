@@ -1751,7 +1751,7 @@ function openCoachModal(editId) {
     <div class="form-group">
       <label for="f_youtubeChannel">YouTube 博主频道</label>
       <input id="f_youtubeChannel" maxlength="512" value="${esc(youtube?.url || '')}" placeholder="@账号或 YouTube 频道主页">
-      <div class="form-hint">可填 @账号、频道主页或固定频道 ID。新账号由 Windows 采集机在下次同步时核对，之后可配置普通视频和 Shorts。</div>
+      <div class="form-hint">可填 @账号、频道主页或固定频道 ID。Windows 联机核对后，采集机会按每日计划从频道的历史和新增作品中选片。可在「频道与采集设置」分别暂停普通视频或 Shorts。</div>
     </div>
     <div class="form-group">
       <label for="f_youtubeDisplay">YouTube 展示账号</label>

@@ -4,7 +4,10 @@ import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 
-export const catalogCapabilities=Object.freeze({supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true})
+export const catalogCapabilities=Object.freeze({supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true,supportsChannelCollection:true})
+export function isCatalogCollectionTask(task){
+  return task?.collectionEligible===true && task.selection==='catalog' && task.catalogOrder==='channel_sequence'
+}
 const handleOperations=new Set(['ListYouTubeHandleJobs','ResolveYouTubeHandle'])
 const operations = new Set(['GetYouTubeCollectorManifest','ConfirmYouTubeDiscovery',
   'GetYouTubeDraft','GetYouTubeUploadSignature','CommitYouTubeDraft','HeartbeatYouTubeCollector','ClaimYouTubeDailySlot',

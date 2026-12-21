@@ -149,7 +149,7 @@ export function finishCloudRead(home,k,generation,rows,configs,tasks) {
         scopes:kinds.map(kind=>({kind,enabled:c.scopes[kind],authorizedNew:c.authorizedNew[kind],checked}))}
     })
     const jobs=tasks.map(t=>({id:t.sourceVideoId,channelId:t.channelId,kind:t.kind,title:t.title,selection:t.selection,
-      state:t.state,eligible:t.state==='authorized',url:site+'/watch?v='+t.sourceVideoId}))
+      state:t.state,eligible:t.state==='eligible'||t.state==='authorized',url:site+'/watch?v='+t.sourceVideoId}))
     db.prepare('INSERT OR REPLACE INTO cloud_status VALUES(?,?)').run(k,JSON.stringify({channels,jobs,checked,managed:true}))
     db.prepare('UPDATE cloud_reads SET expires=? WHERE k=? AND generation=?').run(Date.now()+6*60*1000,k,generation)
   }))
