@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#285b43">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="same-origin">
+  <title>挥呗 · 内容工作台</title>
+  <link rel="stylesheet" href="content-workbench.css?v=20261203-workbench-refine">
+  <script src="content-classification.js?v=20261128-mobile" defer></script>
+  <script src="content-questions.js?v=20261203-workbench-refine" defer></script>
+  <link rel="stylesheet" href="daily-automation.css?v=20261220-daily">
+  <script src="daily-automation.js?v=20261221-channel-sequence" defer></script>
+  <script src="content-workbench.js?v=20261221-channel-sequence" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到内容</a>
+  <section id="login-screen" class="login-screen" aria-labelledby="login-title">
+    <div class="login-brand"><span class="brand-mark">挥</span><span>挥呗 · 内容工作台</span></div>
+    <form id="login-form" class="login-card">
+      <span class="eyebrow">一起整理值得学习的视频</span>
+      <h1 id="login-title">欢迎回来</h1>
+      <p class="muted">使用分配给你的内部账号登录。</p>
+      <label>用户名<input name="username" autocomplete="username" required maxlength="80" autofocus></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+      <p id="login-error" class="inline-error" role="alert" hidden></p>
+      <button class="primary full" type="submit">登录工作台</button>
+      <p class="small muted">每个人使用自己的账号，整理与发布都有记录。</p>
+    </form>
+  </section>
+
+  <div id="app" class="app" hidden>
+    <aside class="sidebar" aria-label="主导航">
+      <a href="#todos" class="brand"><span class="brand-mark">挥</span><span>内容工作台<small>挥呗 HUIBEI</small></span></a>
+      <nav id="desktop-nav"></nav>
+      <div class="sidebar-bottom"><span id="role-label" class="role-label"></span><p>好内容，从认真整理开始。</p></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <a href="#todos" class="mobile-brand"><span class="brand-mark small-mark">挥</span>内容工作台</a>
+        <div class="topbar-spacer"></div>
+        <button id="account-button" class="account-button" aria-haspopup="dialog"><span class="account-dot"></span><span id="staff-name">我的账号</span></button>
+      </header>
+      <main id="main" tabindex="-1">
+        <div id="global-error" class="notice error" role="alert" hidden></div>
+        <div id="page-content" aria-live="polite"></div>
+      </main>
+    </div>
+    <nav id="mobile-nav" class="bottom-nav" aria-label="手机主导航"></nav>
+  </div>
+
+  <dialog id="video-dialog" class="drawer-dialog" aria-labelledby="video-dialog-title">
+    <div class="drawer-top"><div><span class="eyebrow">审看与整理</span><h2 id="video-dialog-title">视频详情</h2></div><button type="button" class="icon-button close-dialog" aria-label="关闭视频详情">×</button></div>
+    <div id="video-detail"></div>
+  </dialog>
+  <dialog id="form-dialog" class="form-dialog" aria-labelledby="form-dialog-title">
+    <div class="drawer-top"><h2 id="form-dialog-title"></h2><button type="button" class="icon-button close-dialog" aria-label="关闭窗口">×</button></div>
+    <div id="form-dialog-content"></div>
+  </dialog>
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-copy"></p><div id="confirm-extra"></div><div class="button-row"><button value="cancel" type="submit">取消</button><button id="confirm-button" value="confirm" type="submit" class="primary">确认</button></div></form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript><p class="notice error">请开启浏览器的 JavaScript 后使用内容工作台。</p></noscript>
+</body>
+</html>

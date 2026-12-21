@@ -51,13 +51,30 @@ def log_publish(aweme_id, file_id, coach_id, title):
     })
 
 
+def log_reject(aweme_id, coach_id, title, reason="", quality_score=None, stage="quality"):
+    append_operation({
+        "operation": "reject",
+        "stage": stage,
+        "aweme_id": aweme_id,
+        "coach_id": coach_id,
+        "title": title,
+        "reason": reason,
+        "quality_score": quality_score,
+    })
+
+
 # ── 第一层：本地 operations.json ──
 
 def check_local(aweme_id) -> tuple[bool, str | None, str | None]:
     """返回 (已存在, file_id, vod_url)"""
     for op in reversed(load_operations()):
-        if op.get("aweme_id") == aweme_id and op.get("operation") == "upload":
+        if op.get("aweme_id") != aweme_id:
+            continue
+        operation = op.get("operation")
+        if operation == "upload":
             return True, op.get("file_id"), op.get("vod_url")
+        if operation in {"publish", "reject"}:
+            return True, None, None
     return False, None, None
 
 

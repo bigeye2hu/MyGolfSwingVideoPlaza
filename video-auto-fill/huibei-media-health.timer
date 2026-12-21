@@ -1,0 +1,11 @@
+[Unit]
+Description=Huibei media checks every Monday at 03:00 Beijing time
+
+[Timer]
+OnCalendar=Sun *-*-* 19:00:00 UTC
+Persistent=true
+AccuracySec=1min
+Unit=huibei-media-health.service
+
+[Install]
+WantedBy=timers.target

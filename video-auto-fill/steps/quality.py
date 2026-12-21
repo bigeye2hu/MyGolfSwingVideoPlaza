@@ -5,7 +5,7 @@ Step 2.5: 视频质量筛选
 import json
 import re
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 
 from config import CLOUDBASE_API, ADMIN_KEY
 from utils.llm import call_llm
@@ -73,7 +73,7 @@ def _heuristic_review(video_info: dict) -> dict:
             "suggestedTitle": video_info.get("title", ""),
             "suggestedTags": [],
             "source": "heuristic",
-            "reviewedAt": datetime.now().isoformat() + "Z",
+            "reviewedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         }
     quality_score = 78 if re.search(r"分析|纠正|练习|训练|方法|技巧|问题|错误|处理", title) else 62
     return {
@@ -86,7 +86,7 @@ def _heuristic_review(video_info: dict) -> dict:
         "suggestedTitle": video_info.get("title", ""),
         "suggestedTags": [],
         "source": "heuristic",
-        "reviewedAt": datetime.now().isoformat() + "Z",
+        "reviewedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
 
 
@@ -127,7 +127,7 @@ def review_video_quality(video_info: dict, coach: dict, categories_data: dict) -
         "suggestedTitle": str(parsed.get("suggestedTitle") or video_info.get("title", ""))[:140],
         "suggestedTags": [str(t) for t in (parsed.get("suggestedTags") or [])][:3],
         "source": "llm",
-        "reviewedAt": datetime.now().isoformat() + "Z",
+        "reviewedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "raw": parsed,
     }
     valid_cat_ids = {c.get("id") for c in categories if c.get("parentId")}
@@ -138,7 +138,7 @@ def review_video_quality(video_info: dict, coach: dict, categories_data: dict) -
     return review
 
 
-def record_quality_candidate(video_info: dict, coach: dict, quality_review: dict) -> None:
+def record_quality_candidate(video_info: dict, coach: dict, quality_review: dict) -> bool:
     """把被拦截的视频写到后台候选表，失败不影响主流程。"""
     payload = {
         "action": "addQualityCandidate",
@@ -160,6 +160,13 @@ def record_quality_candidate(video_info: dict, coach: dict, quality_review: dict
             "-d", json.dumps(payload, ensure_ascii=False),
             "--connect-timeout", "10", "--max-time", "15",
         ]
-        subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        if result.returncode != 0:
+            raise RuntimeError('候选记录请求失败')
+        response = json.loads(result.stdout)
+        if not response.get('success'):
+            raise RuntimeError(str(response.get('error') or '候选记录未确认成功'))
+        return True
     except Exception as e:
         print(f"  ⚠️ 记录低质候选失败: {e}")
+        return False

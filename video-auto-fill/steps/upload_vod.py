@@ -55,8 +55,14 @@ def upload_to_vod(file_path: str, max_retries: int = 3) -> tuple[str | None, str
             cos_client = CosS3Client(cos_cfg)
             file_size_mb = fp.stat().st_size / (1024 * 1024)
             print(f"    📦 文件大小: {file_size_mb:.1f}MB")
-            with open(fp, "rb") as f:
-                cos_client.put_object(Bucket=bucket, Body=f.read(), Key=storage_path, EnableMD5=True)
+            cos_client.upload_file(
+                Bucket=bucket,
+                Key=storage_path,
+                LocalFilePath=str(fp),
+                PartSize=8,
+                MAXThread=3,
+                EnableMD5=True,
+            )
 
             # 3. CommitUpload
             commit_req = models.CommitUploadRequest()

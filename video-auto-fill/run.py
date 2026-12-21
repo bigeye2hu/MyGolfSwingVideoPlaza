@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-视频广场自动内容填充系统 - 入口
+视频采集兼容入口。新任务进入内容工作台草稿，不自动公开。
 
 用法:
-    python run.py                    # 自动选1个视频，走完全流程
-    python run.py --count 2          # 一次处理2个
-    python run.py --url <抖音链接>    # 指定视频链接
-    python run.py --daemon           # 常态化模式，每4小时自动处理
+    python run.py                    # 处理1个已排队内容任务
+    python run.py --count 2          # 一次处理至多2个任务
+    python run.py --daemon           # 持续处理工作台任务和服务端自动排程
+
+以下旧流程保留供历史离线检查，CLI 在加载旧日志/信号/配置前已委派新 worker。
 """
 import argparse
 import json
@@ -21,6 +22,11 @@ from pathlib import Path
 
 # 确保能 import 同级模块
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+# Never start the legacy public-publish loop or unauthenticated control server.
+if __name__ == "__main__":
+    from workbench_worker import legacy_main
+    raise SystemExit(legacy_main())
 
 from config import (
     DEFAULT_DOWNLOAD_COUNT, DATA_DIR, VIDEOS_DIR, OPERATIONS_FILE,
@@ -72,7 +78,7 @@ from steps.upload_vod import upload_to_vod
 from steps.classify import match_category, generate_tags
 from steps.quality import review_video_quality, record_quality_candidate
 from steps.publish import publish_to_plaza
-from utils.dedup import is_duplicate, log_upload, log_publish
+from utils.dedup import is_duplicate, log_upload, log_publish, log_reject
 
 # ── 全局 shutdown 标志 ──
 _shutdown = False
@@ -81,6 +87,7 @@ _trigger_now = False
 # ── 运行时配置（云端可覆盖，见 refresh_runtime_config）──
 _runtime_interval_sec = DAEMON_INTERVAL
 _runtime_videos_per_round = AUTO_FILL_FALLBACK_VIDEOS_PER_ROUND
+AUTO_UPLOAD_MAX_MB = 180
 
 
 def refresh_runtime_config() -> None:
@@ -124,7 +131,7 @@ _daemon_state = {
 
 def _start_daemon_api():
     """启动 HTTP API server（后台线程），供管理后台查询状态和控制"""
-    from http.server import HTTPServer, BaseHTTPRequestHandler
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import threading
 
     class Handler(BaseHTTPRequestHandler):
@@ -198,7 +205,8 @@ def _start_daemon_api():
                 self.send_response(404)
                 self.end_headers()
 
-    server = HTTPServer(("0.0.0.0", DAEMON_API_PORT), Handler)
+    server = ThreadingHTTPServer(("0.0.0.0", DAEMON_API_PORT), Handler)
+    server.timeout = 10
     server.daemon_threads = True
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
@@ -224,6 +232,13 @@ def process_one(video_info: dict, coach: dict, categories_data: dict, added_by: 
         file_id = existing_fid
         cover_url = video_info.get("cover_url", "")
         quality_review = review_video_quality(video_info, coach, categories_data)
+        if quality_review.get("qualityStatus") == "hidden":
+            if not record_quality_candidate(video_info, coach, quality_review):
+                print("  ⚠️ 候选未确认保存，保留后续重试，不写永久拒绝标记")
+                return False
+            log_reject(aweme_id, coach_id, title, quality_review.get("reason", ""), quality_review.get("qualityScore"))
+            print("  ⏭️ 已有 VOD 内容未通过质量初筛，不发布")
+            return True
     elif dup:
         print(f"  ⏭️ 视频已处理过，跳过")
         return True
@@ -234,18 +249,56 @@ def process_one(video_info: dict, coach: dict, categories_data: dict, added_by: 
         q = quality_review.get("qualityStatus", "standard")
         print(f"  🔎 质量: {q} ({quality_review.get('reason', '')})")
         if q == "hidden":
-            record_quality_candidate(video_info, coach, quality_review)
+            if not record_quality_candidate(video_info, coach, quality_review):
+                print("  ⚠️ 候选未确认保存，保留后续重试，不写永久拒绝标记")
+                return False
+            log_reject(
+                aweme_id,
+                coach_id,
+                title,
+                quality_review.get("reason", ""),
+                quality_review.get("qualityScore"),
+            )
             print(f"  ⏭️ 已拦截为低质候选，不下载/上传")
             return True
 
         # ── 下载 ──
         local_path = download_video(video_info)
         if not local_path:
+            log_reject(
+                aweme_id,
+                coach_id,
+                title,
+                "download_failed",
+                quality_review.get("qualityScore"),
+                stage="download",
+            )
             return False
 
         # ── 上传 VOD ──
+        local_size_mb = Path(local_path).stat().st_size / (1024 * 1024)
+        if local_size_mb > AUTO_UPLOAD_MAX_MB:
+            log_reject(
+                aweme_id,
+                coach_id,
+                title,
+                f"file_too_large_for_auto_upload:{local_size_mb:.1f}MB",
+                quality_review.get("qualityScore"),
+                stage="upload_size",
+            )
+            print(f"  ⏭️ 文件 {local_size_mb:.1f}MB 超过自动上传上限 {AUTO_UPLOAD_MAX_MB}MB，跳过")
+            return True
+
         vod_url, file_id, cover_url = upload_to_vod(local_path)
         if not file_id:
+            log_reject(
+                aweme_id,
+                coach_id,
+                title,
+                "upload_failed",
+                quality_review.get("qualityScore"),
+                stage="upload",
+            )
             return False
 
         log_upload(aweme_id, file_id, vod_url, coach_id, title)
@@ -257,7 +310,13 @@ def process_one(video_info: dict, coach: dict, categories_data: dict, added_by: 
 
     # ── 分类 ──
     print(f"  🏷️ 正在分类...")
-    category_id, cat_msg = match_category(title, "", categories_data)
+    reviewed_category = quality_review.get("suggestedCategoryId")
+    valid_children = {c.get("id") for c in categories_data.get("categories", [])
+                      if c.get("parentId") and c.get("id") != "pending_subcategory"}
+    if reviewed_category in valid_children:
+        category_id, cat_msg = reviewed_category, None
+    else:
+        category_id, cat_msg = match_category(title, video_info.get("description", ""), categories_data)
     if cat_msg:
         print(f"  🔔 {cat_msg}")
 
@@ -270,7 +329,7 @@ def process_one(video_info: dict, coach: dict, categories_data: dict, added_by: 
 
     # ── 标签 ──
     print(f"  🏷️ 正在生成标签...")
-    tags = generate_tags(title)
+    tags = generate_tags(title, video_info.get("description", ""))
     if tags:
         print(f"  🏷️ 标签: {', '.join(tags)}")
 

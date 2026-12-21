@@ -11,16 +11,28 @@ venv/
 node_modules/
 
 # Runtime data
-video-auto-fill/data/videos/
-video-auto-fill/data/*.json
+video-auto-fill/data/*
 !video-auto-fill/data/.gitkeep
-video-auto-fill/data/run.log
-video-auto-fill/data/run.out
+.collector/
+*.sqlite*
+*.db
+*.log
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.vhdx
+*.wsb
 
 # Local environment/secrets
 .env
 .env.*
+*.env
 !.env.example
+*.pem
+*.pfx
+*.key
+*.har
 
 # Archives and temporary files
 *.tar.gz

@@ -1,0 +1,20 @@
+.daily-plan {padding:20px;border:1px solid #d7e4dc;border-radius:12px;background:white;color:#20362a;margin-bottom:20px}
+.daily-heading,.daily-actions,.daily-fields {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.daily-heading {justify-content:space-between;margin-bottom:18px}
+.daily-plan .daily-heading h3,.daily-form fieldset {margin:0;padding:0;border:0}
+.daily-fields label {display:grid;gap:6px;flex:1;min-width:150px;font-size:14px}
+.daily-fields input {font:inherit;border:1px solid #b8cbbf;border-radius:6px;padding:8px 10px;width:100%;box-sizing:border-box}
+.daily-plan button {background:white;color:#20583b;border:1px solid #b8cbbf;border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}
+.daily-plan button.daily-primary {background:#285c40;border-color:#285c40;color:white}
+.daily-plan button:disabled,.daily-plan fieldset:disabled button {opacity:.55;cursor:default}
+.daily-hint,.daily-plan [role=status],.daily-plan [data-daily=summary] p {color:#496351;font-size:13px;margin:10px 0}
+.daily-plan [role=alert] {color:#a02a20;margin:10px 0}
+.daily-overview {display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;margin:20px 0 12px}
+.daily-overview div {display:grid;gap:4px;padding:9px;background:#f1f6f3;border-radius:6px}
+.daily-overview span {font-size:13px}
+.daily-table {width:100%;min-width:0;border-collapse:collapse;font-size:14px}
+.daily-table caption {text-align:left;font-weight:600;padding:7px 0}
+.daily-table th,.daily-table td {text-align:left;border-bottom:1px solid #d7e4dc;padding:7px 4px}
+.daily-channels {padding:18px;background:white;border:1px solid #d7e4dc;border-radius:10px}
+.daily-channels h3 {margin:0 0 10px}
+.daily-channel {display:flex;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid #e4ece6;padding:8px 0}

@@ -44,11 +44,12 @@ a { color: var(--primary); text-decoration: none; }
 .header h1 { font-size: 18px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .admin-ui-version { font-size: 11px; font-weight: 600; color: var(--success); padding: 2px 8px; border-radius: 4px; background: #f0fdf4; border: 1px solid #bbf7d0; }
 .header .user-info { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--text-secondary); }
-.tabs { display: flex; gap: 0; background: var(--card); border-bottom: 1px solid var(--border); padding: 0 24px; }
-.tab-btn { padding: 12px 20px; border: none; background: none; font-size: 14px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; transition: .15s; }
+.tabs { display: flex; gap: 0; background: var(--card); border-bottom: 1px solid var(--border); padding: 0 24px; overflow-x: auto; }
+.tab-btn { padding: 12px 20px; border: none; background: none; font-size: 14px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; transition: .15s; flex: 0 0 auto; white-space: nowrap; }
+a.tab-btn { display: inline-flex; align-items: center; }
 .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
 .tab-btn:hover { color: var(--primary); }
-.content { max-width: 1600px; margin: 0 auto; padding: 24px; }
+.content { max-width: none; margin: 0 auto; padding: 24px 32px; }
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }
 
@@ -59,6 +60,7 @@ a { color: var(--primary); text-decoration: none; }
 /* ---- Table ---- */
 .table-wrap { overflow-x: auto; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.video-table { min-width: 1880px; }
 th, td { padding: 10px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
 th { background: #fafafa; font-weight: 600; color: var(--text-secondary); font-size: 13px; }
 tr:last-child td { border-bottom: none; }
@@ -68,9 +70,14 @@ tr:hover td { background: #f5f7fa; }
 .cell-thumb { width: 60px; height: 40px; object-fit: cover; border-radius: 4px; background: #eee; }
 .actions { display: flex; gap: 6px; }
 .empty-state { text-align: center; padding: 60px 20px; color: var(--text-secondary); }
-.cell-title { max-width: 200px; white-space: normal; word-break: break-all; line-height: 1.4; font-size: 13px; }
-.cell-fileid { font-size: 12px; white-space: nowrap; }
-.cell-category { min-width: 140px; white-space: nowrap; }
+.cell-title { min-width: 360px; max-width: 520px; white-space: normal; word-break: normal; overflow-wrap: anywhere; line-height: 1.45; font-size: 13px; }
+.cell-fileid { min-width: 96px; font-size: 12px; white-space: nowrap; }
+.cell-category { min-width: 190px; white-space: nowrap; }
+.score-cell { min-width: 150px; }
+.score-main { font-weight: 700; color: var(--primary); font-size: 15px; }
+.score-sub { color: var(--text-secondary); font-size: 11px; line-height: 1.45; margin-top: 2px; }
+.toolbar-select { padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; background: #fff; color: var(--text); }
+.video-pager { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; font-size: 13px; color: var(--text-secondary); }
 
 /* ---- Inline category edit ---- */
 .cat-editable { cursor: pointer; border-bottom: 1px dashed var(--text-secondary); padding-bottom: 1px; transition: .15s; }
@@ -105,25 +112,63 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
 .health-card.error .count { color: var(--danger); }
 .health-card .detail-toggle { font-size: 12px; color: var(--primary); cursor: pointer; margin-top: 8px; display: inline-block; }
 .health-card .detail-list { font-size: 12px; color: var(--text-secondary); margin-top: 6px; max-height: 150px; overflow-y: auto; display: none; }
-	.health-card .detail-list.open { display: block; }
-	.health-card .detail-list div { padding: 2px 0; border-bottom: 1px solid var(--border); }
-
-	/* ---- Billing dashboard ---- */
-	.billing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-bottom: 16px; }
-	.billing-card { background: var(--card); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); min-height: 130px; }
-	.billing-card .label { font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
-	.billing-card .value { font-size: 26px; line-height: 1.2; font-weight: 700; color: var(--text); word-break: break-word; }
-	.billing-card .sub { margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
-	.billing-warnings { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: var(--radius); padding: 12px 14px; font-size: 13px; margin-bottom: 16px; }
-	.billing-updated { font-size: 12px; color: var(--text-secondary); margin-bottom: 12px; }
-
-	/* ---- Coach source resolver ---- */
-	.source-resolver { border: 1px solid #bfdbfe; background: #eff6ff; border-radius: var(--radius); padding: 14px; }
-	.source-resolver-row { display: flex; gap: 8px; align-items: stretch; }
-	.source-resolver-row textarea { flex: 1; min-height: 70px; }
-	.source-resolver-status { margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
-	.source-resolver-status.error { color: var(--danger); }
-	.source-resolver-status.success { color: var(--success); }
+.health-card .detail-list.open { display: block; }
+.health-card .detail-list div { padding: 2px 0; border-bottom: 1px solid var(--border); }
+.analytics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.analytics-card { background: var(--card); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+.analytics-card .label { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+.analytics-card .value { font-size: 24px; font-weight: 700; color: var(--text); }
+.analytics-card .sub { margin-top: 4px; font-size: 11px; color: var(--text-secondary); }
+.funnel-row { display: grid; grid-template-columns: 120px 90px 1fr 70px; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.funnel-bar { height: 10px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
+.funnel-fill { height: 100%; background: linear-gradient(90deg, var(--primary), #22c55e); }
+.analytics-section { background: var(--card); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); margin-bottom: 18px; }
+.analytics-section h3 { font-size: 15px; margin-bottom: 14px; }
+.analytics-section h3 .hint { font-size: 12px; color: var(--text-secondary); font-weight: 400; margin-left: 8px; }
+.analytics-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.analytics-actions input { width: min(320px, 100%); padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.status-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 600; }
+.status-pill.ok { color: #166534; background: #dcfce7; }
+.status-pill.warn { color: #92400e; background: #fef3c7; }
+.status-pill.error { color: #991b1b; background: #fee2e2; }
+.mono-small { font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+.user-avatar-thumb { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: #f3f4f6; border: 1px solid var(--border); display: block; }
+.user-avatar-empty { width: 28px; height: 28px; border-radius: 50%; background: #f3f4f6; border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); font-size: 11px; }
+.user-avatar-token { min-width: 42px; height: 24px; border-radius: 999px; background: #eff6ff; border: 1px solid #bfdbfe; display: inline-flex; align-items: center; justify-content: center; color: var(--primary); font-size: 11px; font-weight: 600; padding: 0 8px; }
+.cloudbase-shortcut { color: var(--primary); text-decoration: none; font-weight: 600; }
+.cloudbase-shortcut:hover { text-decoration: underline; }
+.notification-status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.notification-status-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; background: #f9fafb; }
+.notification-status-card .title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; margin-bottom: 8px; }
+.notification-status-card .detail { font-size: 12px; color: var(--text-secondary); line-height: 1.7; word-break: break-word; }
+.analytics-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 900px) { .analytics-two-col { grid-template-columns: 1fr; } }
+.coach-auth-note { padding: 13px 15px; border: 1px solid #bbf7d0; border-radius: var(--radius); background: #f0fdf4; color: #166534; font-size: 13px; line-height: 1.65; margin-bottom: 16px; }
+.coach-auth-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.coach-auth-filters input { width: min(380px, 100%); padding: 8px 11px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.coach-auth-filters select { padding: 8px 11px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; background: #fff; }
+.coach-auth-table { min-width: 1180px; }
+.coach-auth-table td { vertical-align: middle; }
+.coach-user-name { font-weight: 600; color: var(--text); margin-bottom: 3px; }
+.coach-user-sub { color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
+.coach-contact { line-height: 1.65; }
+.coach-action-note { color: var(--text-secondary); font-size: 11px; margin-top: 5px; }
+.status-pill.neutral { color: #475569; background: #e2e8f0; }
+.btn-coach-approve { background: #166534; color: #fff; }
+.btn-coach-pause { background: #d97706; color: #fff; }
+.btn-coach-revoke { background: #fff; color: var(--danger); border: 1px solid #fecaca; }
+.update-policy-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, .8fr); gap: 18px; align-items: start; }
+.update-policy-card { background: var(--card); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); }
+.update-policy-card h3 { font-size: 15px; margin-bottom: 14px; }
+.update-policy-note { padding: 12px 14px; border-radius: var(--radius); background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 13px; margin-bottom: 16px; }
+.update-policy-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.update-policy-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text); margin: 8px 0 16px; }
+.update-policy-check input { width: auto; margin-top: 4px; }
+.update-preview-phone { max-width: 330px; margin: 0 auto; padding: 22px 18px; background: #f7faf8; border: 8px solid #1f2937; border-radius: 30px; min-height: 390px; }
+.update-preview-dialog { background: #fff; border-radius: 20px; padding: 18px; margin-top: 24px; box-shadow: 0 12px 30px rgba(0,0,0,.14); text-align: center; }
+.update-preview-icon { width: 58px; height: 58px; margin: -46px auto 12px; border-radius: 18px; background: linear-gradient(135deg,#1b4332,#2d6a4f); color:#fff; display:flex; align-items:center; justify-content:center; font-size:28px; }
+.update-preview-button { background:#2d6a4f;color:#fff;padding:10px 12px;border-radius:11px;margin-top:14px;font-weight:600;font-size:13px; }
+@media (max-width: 980px) { .update-policy-grid { grid-template-columns: 1fr; } }
 
 /* ---- Modal ---- */
 .modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 100; }
@@ -133,6 +178,13 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
 .modal-close { background: none; border: none; font-size: 20px; cursor: pointer; color: var(--text-secondary); padding: 4px; }
 .modal-body { padding: 20px; }
 .modal-footer { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+.upload-panel { background: #f0f7ff; border: 1px dashed #409eff; border-radius: var(--radius); padding: 14px; margin-bottom: 14px; }
+.upload-panel input[type="file"] { width: 100%; padding: 8px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); }
+.upload-file-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.upload-actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.upload-progress { height: 8px; background: #dbeafe; border-radius: 999px; overflow: hidden; margin-top: 10px; }
+.upload-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #409eff, #22c55e); transition: width .2s; }
+.upload-status { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
 
 /* ---- Form ---- */
 .form-group { margin-bottom: 16px; }
@@ -202,36 +254,15 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
   font-size: 14px;
 }
 .link-row .btn { flex-shrink: 0; }
-.quality-pill { display:inline-block; padding:3px 8px; border-radius:4px; font-size:12px; font-weight:600; white-space:nowrap; }
-.quality-score { margin-left:4px; font-weight:500; opacity:.85; }
-.quality-premium { background:#fef3c7; color:#b45309; }
-.quality-standard { background:#e0f2fe; color:#0369a1; }
-.quality-hidden { background:#fee2e2; color:#b91c1c; }
-.filter-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
-.filter-row select, .filter-row input { padding:6px 10px; border:1px solid var(--border); border-radius:var(--radius); font-size:13px; }
-.governance-grid { display:grid; gap:16px; }
-.review-card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:14px; box-shadow:var(--shadow); }
-.review-meta { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; color:var(--text-secondary); font-size:12px; }
-.review-title { font-weight:600; margin-bottom:6px; }
-.review-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-.candidate-row { padding:10px 0; border-bottom:1px solid var(--border); }
-.candidate-row:last-child { border-bottom:0; }
-.panel-switch { display:flex; gap:6px; margin-bottom:12px; }
-.panel-switch button { border:1px solid var(--border); background:#fff; color:var(--text-secondary); padding:7px 12px; border-radius:var(--radius); cursor:pointer; font-size:13px; }
-.panel-switch button.active { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:600; }
-.coach-subpanel { display:none; }
-.coach-subpanel.active { display:block; }
-.stat-num { font-weight:700; font-size:15px; }
-.stat-muted { color:var(--text-secondary); font-size:12px; }
 
 /* ---- Responsive ---- */
 @media (max-width: 640px) {
-	  .content { padding: 12px; }
-	  .form-row { grid-template-columns: 1fr; }
-	  .source-resolver-row { flex-direction: column; }
-	  .modal { width: 100%; border-radius: 12px 12px 0 0; max-height: 85vh; align-self: flex-end; }
-	}
+  .content { padding: 12px; }
+  .form-row { grid-template-columns: 1fr; }
+  .modal { width: 100%; border-radius: 12px 12px 0 0; max-height: 85vh; align-self: flex-end; }
+}
 </style>
+<link rel="stylesheet" href="relationship-manager.css?v=20261003-roles">
 </head>
 <body>
 
@@ -249,7 +280,7 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
 <!-- ====== Main App ====== -->
 <div class="app" id="app">
   <div class="header">
-    <h1>🏌️ 挥呗视频广场 · 管理后台 <span class="admin-ui-version" title="若看不到「内容治理」，说明浏览器仍是缓存旧文件">UI v8</span></h1>
+    <h1>🏌️ 挥呗视频广场 · 管理后台 <span class="admin-ui-version">UI v6.3</span></h1>
     <div class="user-info">
       <span>管理员</span>
       <button class="btn btn-sm" onclick="doLogout()">退出</button>
@@ -258,134 +289,243 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
 
   <div class="tabs">
     <button class="tab-btn active" data-tab="videos" onclick="switchTab('videos')">📹 视频管理</button>
-    <button class="tab-btn" data-tab="coaches" onclick="switchTab('coaches')">👨‍🏫 教练管理</button>
+    <button class="tab-btn" data-tab="questions" onclick="switchTab('questions');loadQuestions()">❓ 问题</button>
+    <button class="tab-btn" data-tab="coaches" onclick="switchTab('coaches')">🪪 教练资料</button>
+    <button class="tab-btn" data-tab="content-staff" onclick="contentStaffAdmin.load()">内容人员</button>
+    <button class="tab-btn" data-tab="coach-auth" onclick="switchTab('coach-auth');loadCoachManagement()">👨‍🏫 教练认证</button>
+    <button class="tab-btn" data-tab="relationships" onclick="openRelationshipManager()">🔗 关系管理</button>
     <button class="tab-btn" data-tab="categories" onclick="switchTab('categories')">📂 分类管理</button>
-    <button class="tab-btn" data-tab="governance" onclick="switchTab('governance');loadGovernance()">✨ 内容治理</button>
-    <button class="tab-btn" data-tab="billing" onclick="switchTab('billing');loadBillingDashboard()">💰 费用监控</button>
+    <button class="tab-btn" data-tab="errors" onclick="switchTab('errors');loadClientErrors()">⚠️ 播放报错</button>
     <button class="tab-btn" data-tab="health" onclick="switchTab('health');loadHealthReport()">📊 数据监控</button>
+    <button class="tab-btn" data-tab="analytics" onclick="switchTab('analytics');loadAnalyticsDashboard()">📈 用户跟踪</button>
+    <button class="tab-btn" data-tab="updates" onclick="switchTab('updates');loadAppUpdatePolicy()">⬆️ 版本更新</button>
     <button class="tab-btn" data-tab="daemon" onclick="switchTab('daemon');onDaemonTabEnter()">🤖 自动化</button>
+    <a class="tab-btn" href="track-style-config.html">🎨 轨迹配置</a>
   </div>
 
   <div class="content">
+    <div class="tab-panel" id="panel-questions">
+      <div class="toolbar">
+        <h2>相关问题</h2>
+        <button class="btn btn-primary" onclick="openQuestionModal()">+ 新建问题</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>标题</th><th>说明</th><th>状态</th><th></th></tr></thead>
+          <tbody id="questionTableBody"><tr><td colspan="4" class="empty-state">打开这个分页后加载</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- Videos -->
     <div class="tab-panel active" id="panel-videos">
       <div class="toolbar">
         <h2>视频列表</h2>
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="videoSortBy" class="toolbar-select" aria-label="视频排序字段" onchange="changeVideoSort()">
+            <option value="addedAt">按添加时间</option>
+            <option value="publishTime">按发布时间</option>
+            <option value="score">按推荐分</option>
+            <option value="qualityScore">按质量分</option>
+            <option value="baseWeight">按基础权重</option>
+          </select>
+          <select id="videoSortDirection" class="toolbar-select" aria-label="视频排序方向" onchange="changeVideoSort()">
+            <option value="desc">最新在前</option>
+            <option value="asc">最早在前</option>
+          </select>
           <button class="btn btn-sm" style="background:var(--warning);color:#fff" onclick="doMigration()" id="migrateBtn">📦 数据迁移</button>
           <button class="btn btn-sm" style="background:#8b5cf6;color:#fff" onclick="doBackfillVodFileIds()" id="backfillBtn">🔗 回填VOD FileID</button>
           <button class="btn btn-sm" style="background:#06b6d4;color:#fff" onclick="doBatchFillCovers()" id="fillCoversBtn">🖼️ 补填封面</button>
           <button class="btn btn-success" onclick="doRebuildSearchIndex()" id="rebuildBtn">🔄 重建搜索索引</button>
+          <button class="btn btn-primary" onclick="openUploadVideoModal()">⬆️ 上传新视频</button>
           <button class="btn btn-primary" onclick="openVideoModal()">+ 添加视频</button>
         </div>
       </div>
       <div class="batch-bar" id="batchBar">
         <span>已选 <span class="count" id="batchCount">0</span> 项</span>
-        <button class="btn btn-sm" style="background:#f59e0b;color:#fff" onclick="doBatchQuality('premium')">设为优质</button>
-        <button class="btn btn-sm" style="background:#0ea5e9;color:#fff" onclick="doBatchQuality('standard')">设为普通</button>
-        <button class="btn btn-sm" style="background:#ef4444;color:#fff" onclick="doBatchQuality('hidden')">设为隐藏</button>
         <button class="btn btn-sm btn-danger" onclick="doBatchDelete()">批量删除</button>
         <button class="btn btn-sm" style="background:#eee;color:#666" onclick="clearSelection()">取消选择</button>
       </div>
-      <div class="filter-row">
-        <span style="font-size:13px;color:var(--text-secondary)">质量筛选</span>
-        <select id="videoQualityFilter" onchange="renderVideos()">
-          <option value="">全部质量</option>
-          <option value="premium">优质</option>
-          <option value="standard">普通</option>
-          <option value="hidden">隐藏</option>
-          <option value="unreviewed">未评估</option>
-        </select>
-        <input id="videoKeywordFilter" placeholder="按标题搜索" oninput="renderVideos()">
-        <span id="videoListSummary" style="font-size:13px;color:var(--text-secondary)"></span>
-      </div>
+      <nav class="video-pager" aria-label="视频列表分页">
+        <button type="button" id="videoPrevPage" class="btn btn-sm" onclick="changeVideoPage(-1)" disabled>上一页</button>
+        <span id="videoPageInfo" aria-live="polite">加载中…</span>
+        <button type="button" id="videoNextPage" class="btn btn-sm" onclick="changeVideoPage(1)" disabled>下一页</button>
+      </nav>
       <div class="table-wrap">
-        <table>
+        <table class="video-table">
           <thead><tr>
-            <th><input type="checkbox" class="select-all" onchange="toggleSelectAll(this.checked)"></th><th>#</th><th>封面</th><th>标题</th><th>质量</th><th>VOD FileID</th><th>来源</th><th>分类</th><th>教练</th><th>标签</th><th>添加方式</th><th>分类命中</th><th>添加日期</th><th>播放</th><th>操作</th>
+            <th><input type="checkbox" class="select-all" aria-label="选择本页视频" onchange="toggleSelectAll(this.checked)"></th><th>#</th><th>封面</th><th>标题</th><th>VOD FileID</th><th>内容来源</th><th>平台来源</th><th>评分</th><th>分类</th><th>教练</th><th>标签</th><th>添加方式</th><th>分类命中</th><th id="videoDateHeader">添加日期</th><th>播放</th><th>操作</th>
           </tr></thead>
-          <tbody id="videoTableBody"><tr><td colspan="15" class="empty-state">加载中...</td></tr></tbody>
+          <tbody id="videoTableBody"><tr><td colspan="16" class="empty-state">加载中...</td></tr></tbody>
         </table>
-      </div>
-    </div>
-
-    <!-- Governance -->
-    <div class="tab-panel" id="panel-governance">
-      <div class="toolbar">
-        <h2>内容治理</h2>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-primary btn-sm" onclick="reviewVisibleVideos()" id="reviewVisibleBtn">评估当前列表</button>
-          <button class="btn btn-sm" style="background:#eee;color:#666" onclick="loadGovernance()">刷新</button>
-        </div>
-      </div>
-      <div class="governance-grid">
-        <div class="review-card">
-          <h3 style="font-size:15px;margin-bottom:10px">AI 建议</h3>
-          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">质量分：0-39 隐藏，40-74 普通，75-100 优质</div>
-          <div id="governanceReviews" class="empty-state">点击「评估当前列表」生成建议...</div>
-        </div>
-        <div class="review-card">
-          <h3 style="font-size:15px;margin-bottom:10px">被自动拦截的候选</h3>
-          <div id="qualityCandidates" class="empty-state">加载中...</div>
-        </div>
       </div>
     </div>
 
     <!-- Coaches -->
     <div class="tab-panel" id="panel-coaches">
       <div class="toolbar">
-        <h2>教练管理</h2>
+        <h2>视频广场教练资料</h2>
         <button class="btn btn-primary" onclick="openCoachModal()">+ 添加教练</button>
       </div>
-      <div class="panel-switch">
-        <button type="button" id="coachPanelListBtn" class="active" onclick="switchCoachPanel('list')">教练列表</button>
-        <button type="button" id="coachPanelStatsBtn" onclick="switchCoachPanel('stats')">视频质量统计</button>
-      </div>
-      <div class="coach-subpanel active" id="coachPanelList">
-        <div class="table-wrap">
-          <table>
-            <thead><tr>
-              <th>头像</th><th>ID</th><th>姓名</th><th>等级</th><th>认证</th><th>自动抓取</th><th>外部链接</th><th>操作</th>
-            </tr></thead>
-            <tbody id="coachTableBody"><tr><td colspan="8" class="empty-state">加载中...</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-      <div class="coach-subpanel" id="coachPanelStats">
-        <div class="table-wrap">
+      <div class="table-wrap">
         <table>
           <thead><tr>
-            <th>教练</th><th>等级</th><th>总数</th><th>好的（优质）</th><th>中等（普通）</th><th>低的（隐藏）</th><th>平均分</th><th>优质占比</th>
+            <th>头像</th><th>ID</th><th>姓名</th><th>等级</th><th>认证</th><th>抖音采集</th><th>YouTube 频道</th><th>外部链接</th><th>操作</th>
           </tr></thead>
-          <tbody id="coachStatsTableBody"><tr><td colspan="8" class="empty-state">加载中...</td></tr></tbody>
+          <tbody id="coachTableBody"><tr><td colspan="9" class="empty-state">加载中...</td></tr></tbody>
         </table>
-        </div>
       </div>
+    </div>
+
+    <div class="tab-panel" id="panel-content-staff"></div>
+    <div class="tab-panel" id="panel-relationships"></div>
+
+    <!-- Coach Account Authorization -->
+    <div class="tab-panel" id="panel-coach-auth">
+      <div class="toolbar">
+        <div>
+          <h2>教练账号认证</h2>
+          <div class="form-hint" style="margin-top:4px">管理 App 账号能否进入教练端，与视频广场的教练资料分开。</div>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="loadCoachManagement()" id="coachAuthRefreshBtn">刷新用户</button>
+      </div>
+      <div class="coach-auth-note">
+        在这里把普通账号设为“已认证教练”后，该用户下次登录 App 时即可选择练习者版或教练版。暂停或撤销后，App 会在下次登录或刷新账号资料时收回教练端入口。
+      </div>
+      <div class="analytics-grid" id="coachAuthSummary">
+        <div class="analytics-card"><div class="label">全部用户</div><div class="value">—</div><div class="sub">正在读取</div></div>
+        <div class="analytics-card"><div class="label">已认证教练</div><div class="value">—</div><div class="sub">可进入教练端</div></div>
+        <div class="analytics-card"><div class="label">待认证</div><div class="value">—</div><div class="sub">预留申请流程</div></div>
+        <div class="analytics-card"><div class="label">已暂停 / 撤销</div><div class="value">—</div><div class="sub">当前不可进入</div></div>
+      </div>
+      <div class="coach-auth-filters">
+        <input id="coachAuthSearch" placeholder="搜索姓名、账号、手机号、邮箱或用户 ID" onkeydown="if(event.key==='Enter')loadCoachManagement(1)">
+        <select id="coachAuthStatus" onchange="loadCoachManagement(1)">
+          <option value="all">全部身份</option>
+          <option value="approved">已认证教练</option>
+          <option value="none">普通用户</option>
+          <option value="pending">待认证</option>
+          <option value="suspended">已暂停</option>
+          <option value="revoked">已撤销</option>
+        </select>
+        <button class="btn btn-primary btn-sm" onclick="loadCoachManagement(1)">搜索</button>
+        <button class="btn btn-sm" onclick="clearCoachManagementFilters()">清空</button>
+        <span class="form-hint" id="coachAuthPageInfo"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="coach-auth-table">
+          <thead><tr>
+            <th>用户</th><th>账号</th><th>联系方式</th><th>注册信息</th><th>教练身份</th><th>操作</th>
+          </tr></thead>
+          <tbody id="coachAuthTableBody"><tr><td colspan="6" class="empty-state">点击“教练认证”加载全部用户</td></tr></tbody>
+        </table>
+      </div>
+      <div class="analytics-actions" id="coachAuthPagination" style="justify-content:flex-end;margin-top:12px"></div>
     </div>
 
     <!-- Categories -->
     <div class="tab-panel" id="panel-categories">
       <div class="toolbar">
-        <h2>分类列表（支持二级）</h2>
-        <button class="btn btn-primary" onclick="openCategoryModal(null, '')">+ 添加一级分类</button>
+        <h2>分类列表与 App 展示排序（支持二级）</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn btn-sm" style="background:#f3f4f6;color:#374151" onclick="loadCategories()">刷新数据</button>
+          <button class="btn btn-primary" onclick="openCategoryModal(null, '')">+ 添加一级分类</button>
+        </div>
       </div>
+
+      <!-- 分类综合评分与展示规则配置卡片 -->
+      <div id="categoryRankingCard" style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <div>
+            <strong style="font-size:15px">📊 分类综合评分与 App 横滑显示规则</strong>
+            <span style="font-size:12px;color:#6b7280;margin-left:8px">综合分 = 人工权重分(原排序) × 人工占比 + 公开视频数对数分 × 数量占比；教练主页按该教练自己的子分类视频数算分</span>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnSaveCategoryRanking" onclick="saveCategoryRankingConfig()">保存规则</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-bottom:12px">
+          <div style="background:#f9fafb;padding:10px 12px;border-radius:8px">
+            <label style="display:block;font-size:12px;color:#4b5563;margin-bottom:4px">
+              人工权重占比：<strong id="lblManualWeightPct">60%</strong> / 视频数 <strong id="lblVideoWeightPct">40%</strong>
+            </label>
+            <input id="cfg_manualWeightPct" type="range" min="0" max="100" step="5" value="60" style="width:100%" oninput="onCategoryRankingInputChange()">
+          </div>
+          <div style="background:#f9fafb;padding:10px 12px;border-radius:8px">
+            <label style="display:block;font-size:12px;color:#4b5563;margin-bottom:4px">视频数满分基准 K（条）</label>
+            <input id="cfg_videoCountSaturation" type="number" min="3" max="500" value="30" style="width:100%;padding:4px 8px;border:1px solid #d1d5db;border-radius:6px" oninput="onCategoryRankingInputChange()">
+          </div>
+          <div style="background:#f9fafb;padding:10px 12px;border-radius:8px">
+            <label style="display:block;font-size:12px;color:#4b5563;margin-bottom:4px">找视频横滑前 N 个（0=不限）</label>
+            <input id="cfg_topParentLimit" type="number" min="0" max="100" value="8" style="width:100%;padding:4px 8px;border:1px solid #d1d5db;border-radius:6px" oninput="onCategoryRankingInputChange()">
+          </div>
+          <div style="background:#f9fafb;padding:10px 12px;border-radius:8px">
+            <label style="display:block;font-size:12px;color:#4b5563;margin-bottom:4px">教练主页横滑前 N 个（0=不限）</label>
+            <input id="cfg_topSubcategoryLimit" type="number" min="0" max="100" value="10" style="width:100%;padding:4px 8px;border:1px solid #d1d5db;border-radius:6px" oninput="onCategoryRankingInputChange()">
+          </div>
+          <div style="background:#f9fafb;padding:10px 12px;border-radius:8px">
+            <label style="display:block;font-size:12px;color:#4b5563;margin-bottom:4px">入榜最低视频数</label>
+            <input id="cfg_minVideoCount" type="number" min="0" max="500" value="1" style="width:100%;padding:4px 8px;border:1px solid #d1d5db;border-radius:6px" oninput="onCategoryRankingInputChange()">
+          </div>
+          <div style="background:#f9fafb;padding:10px 12px;border-radius:8px">
+            <label style="display:block;font-size:12px;color:#4b5563;margin-bottom:4px">入榜最低综合分（0-100）</label>
+            <input id="cfg_minScore" type="number" min="0" max="100" step="1" value="0" style="width:100%;padding:4px 8px;border:1px solid #d1d5db;border-radius:6px" oninput="onCategoryRankingInputChange()">
+          </div>
+        </div>
+
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px;font-size:12px">
+          <div style="margin-bottom:6px">
+            <strong>找视频页横滑栏实时预览：</strong>
+            <span id="previewParentTopStrip" style="color:#166534">计算中...</span>
+          </div>
+          <div style="color:#4b5563">
+            <strong>「分类」弹窗其余未隐藏项：</strong>
+            <span id="previewParentOverflow">—</span>
+          </div>
+        </div>
+      </div>
+
       <div class="table-wrap">
         <table>
           <thead><tr>
-            <th>层级</th><th>ID</th><th>名称</th><th>描述</th><th>图标</th><th>排序</th><th>操作</th>
+            <th>层级</th>
+            <th>展示状态</th>
+            <th>名称 / ID</th>
+            <th>公开视频</th>
+            <th>综合分（人工 / 数量）</th>
+            <th>原排序</th>
+            <th>展示控制</th>
+            <th>描述</th>
+            <th>操作</th>
           </tr></thead>
-          <tbody id="categoryTableBody"><tr><td colspan="7" class="empty-state">加载中...</td></tr></tbody>
+          <tbody id="categoryTableBody"><tr><td colspan="9" class="empty-state">加载中...</td></tr></tbody>
         </table>
       </div>
     </div>
 
-    <!-- Billing Dashboard -->
-    <div class="tab-panel" id="panel-billing">
+    <!-- Playback errors -->
+    <div class="tab-panel" id="panel-errors">
       <div class="toolbar">
-        <h2>费用监控</h2>
-        <button class="btn btn-primary btn-sm" onclick="loadBillingDashboard()" id="billingRefreshBtn">刷新</button>
+        <h2>用户播放报错</h2>
+        <button class="btn btn-primary btn-sm" onclick="loadClientErrors()">刷新</button>
       </div>
-      <div id="billingContent" class="empty-state">点击上方刷新按钮加载费用数据...</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>页面</th>
+              <th>提示</th>
+              <th>详情</th>
+              <th>视频</th>
+              <th>用户</th>
+              <th>设备</th>
+            </tr>
+          </thead>
+          <tbody id="clientErrorTableBody">
+            <tr><td colspan="7" class="empty-state">打开这个分页后加载</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <!-- Health Dashboard -->
@@ -397,110 +537,137 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
       <div id="healthContent" class="empty-state">点击上方刷新按钮加载数据...</div>
     </div>
 
-    <!-- Daemon Control -->
-    <div class="tab-panel" id="panel-daemon">
+    <!-- Analytics Dashboard -->
+    <div class="tab-panel" id="panel-analytics">
       <div class="toolbar">
-        <h2>自动化脚本控制</h2>
+        <h2>用户关键漏斗与习惯跟踪</h2>
         <div style="display:flex;gap:8px;align-items:center">
-          <input id="daemonApiUrl" type="text" placeholder="Daemon API 地址" style="padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius);font-size:13px;width:240px">
-          <button class="btn btn-primary btn-sm" onclick="refreshDaemonStatus()">刷新状态</button>
+          <select id="analyticsDays" onchange="loadAnalyticsDashboard()" style="padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius);font-size:13px">
+            <option value="7">近 7 天</option>
+            <option value="30" selected>近 30 天</option>
+            <option value="90">近 90 天</option>
+          </select>
+          <button class="btn btn-primary btn-sm" onclick="loadAnalyticsDashboard()" id="analyticsRefreshBtn">刷新</button>
+          <button class="btn btn-sm" onclick="runAnalyticsHealthCheck()" id="analyticsHealthBtn">重点功能检查</button>
+          <button class="btn btn-sm" onclick="testAnalyticsNotifications()" id="analyticsNotifyTestBtn">测试通知</button>
+          <button class="btn btn-sm" onclick="sendAnalyticsDigest()" id="analyticsDigestBtn">发送今日日报</button>
         </div>
       </div>
+      <div id="analyticsNotice" class="empty-state" style="display:none;margin-bottom:16px"></div>
+      <div id="analyticsContent" class="empty-state">点击上方刷新按钮加载数据...</div>
+    </div>
 
-      <div id="daemonContent">
-        <div style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:20px">
-          <h3 style="font-size:15px;margin-bottom:12px">自动抓取策略（云端持久化）</h3>
+    <!-- App Update Policy -->
+    <div class="tab-panel" id="panel-updates">
+      <div class="toolbar">
+        <h2>App 版本更新</h2>
+        <button class="btn btn-primary btn-sm" onclick="loadAppUpdatePolicy()" id="updatePolicyRefreshBtn">刷新配置</button>
+      </div>
+      <div class="update-policy-note">
+        <strong>建议发布顺序：</strong>先确认新版本已在 App Store 可下载，再填写“最新版本”。只有旧版本确实无法安全使用时，才提高“最低支持版本”。
+      </div>
+      <div class="update-policy-grid">
+        <div class="update-policy-card">
+          <h3>远程策略</h3>
+          <div class="update-policy-status" id="updatePolicyStatus"><span class="status-pill warn">读取中</span></div>
+          <label class="update-policy-check">
+            <input type="checkbox" id="updateEnabled" checked onchange="renderAppUpdatePreview()">
+            <span><strong>启用版本提醒</strong><br><span class="form-hint">关闭后所有用户都不会看到更新提示。</span></span>
+          </label>
           <div class="form-row">
-            <div class="form-group" style="margin-bottom:12px">
-              <label>每多少小时跑一轮</label>
-              <input type="number" id="autoFillIntervalHours" min="1" max="168" value="4" style="max-width:140px">
-              <div class="form-hint">1–168 小时</div>
+            <div class="form-group">
+              <label>最新版本（推荐更新）</label>
+              <input id="updateLatestVersion" value="2.6" placeholder="例如 2.6.1" oninput="renderAppUpdatePreview()">
+              <div class="form-hint">低于该版本的用户会看到可关闭的温和提醒。</div>
             </div>
-            <div class="form-group" style="margin-bottom:12px">
-              <label>每轮最多发布几条</label>
-              <input type="number" id="autoFillVideosPerRound" min="1" max="20" value="1" style="max-width:140px">
-              <div class="form-hint">1–20 条（单轮内连续处理）</div>
+            <div class="form-group">
+              <label>最低支持版本（强提醒）</label>
+              <input id="updateMinimumVersion" value="2.5" placeholder="例如 2.5" oninput="renderAppUpdatePreview()">
+              <div class="form-hint">低于该版本才会进入强提醒，请谨慎提高。</div>
             </div>
           </div>
-          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:12px">「保存并应用到 Daemon」会先写入云端，再请求运行中脚本的 <code>/api/daemon/reload-config</code> 热加载并跳过当前等待（请填写正确的 Daemon API 地址）。</p>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button type="button" class="btn btn-primary btn-sm" onclick="saveAutoFillConfig(false)">仅保存到云端</button>
-            <button type="button" class="btn btn-success btn-sm" onclick="saveAutoFillConfig(true)">保存并应用到 Daemon</button>
+          <div class="form-row">
+            <div class="form-group">
+              <label>分批提醒比例</label>
+              <input type="number" id="updateRollout" min="0" max="100" value="100" oninput="renderAppUpdatePreview()">
+              <div class="form-hint">0–100%；强提醒不受此比例限制。</div>
+            </div>
+            <div class="form-group">
+              <label>“稍后提醒”间隔</label>
+              <input type="number" id="updateReminderHours" min="1" max="720" value="24">
+              <div class="form-hint">小时，建议 24–72。</div>
+            </div>
           </div>
+          <div class="form-group">
+            <label>全量强提醒时间（可选）</label>
+            <input type="datetime-local" id="updateForceAfter" onchange="renderAppUpdatePreview()">
+            <div class="form-hint">到此时间后，低于“最新版本”的用户会进入强提醒。无硬性需求请留空。</div>
+          </div>
+          <label class="update-policy-check">
+            <input type="checkbox" id="updateAllowLocal" checked>
+            <span><strong>强提醒时仍保留本地内容入口</strong><br><span class="form-hint">建议保持开启，用户仍可查看本地 Memo 和视频。</span></span>
+          </label>
+          <div class="form-group">
+            <label>提示标题</label>
+            <input id="updateTitle" maxlength="50" value="发现新版本" oninput="renderAppUpdatePreview()">
+          </div>
+          <div class="form-group">
+            <label>提示文案</label>
+            <textarea id="updateMessage" maxlength="300" rows="2" oninput="renderAppUpdatePreview()">更新后可获得更稳定的登录、Memo 同步和视频体验。</textarea>
+          </div>
+          <div class="form-group">
+            <label>更新内容</label>
+            <textarea id="updateReleaseNotes" maxlength="1000" rows="3" oninput="renderAppUpdatePreview()">性能与稳定性优化</textarea>
+          </div>
+          <div class="form-group">
+            <label>App Store 地址</label>
+            <input id="updateStoreURL" value="https://apps.apple.com/cn/app/id6754036372">
+          </div>
+          <button class="btn btn-primary" onclick="saveAppUpdatePolicy()" id="updatePolicySaveBtn">保存并发布策略</button>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:24px" id="daemonCards">
-          <div class="card" style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);text-align:center">
-            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">运行状态</div>
-            <div id="daemon-status" style="font-size:20px;font-weight:700">-</div>
+        <div class="update-policy-card">
+          <h3>用户提示预览</h3>
+          <div class="form-group">
+            <label>模拟用户当前版本</label>
+            <input id="updatePreviewVersion" value="2.5.3" oninput="renderAppUpdatePreview()">
           </div>
-          <div class="card" style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);text-align:center">
-            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">当前轮次</div>
-            <div id="daemon-round" style="font-size:20px;font-weight:700">-</div>
-          </div>
-          <div class="card" style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);text-align:center">
-            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">已处理</div>
-            <div id="daemon-processed" style="font-size:20px;font-weight:700">-</div>
-          </div>
-          <div class="card" style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);text-align:center">
-            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">成功 / 失败</div>
-            <div id="daemon-results" style="font-size:20px;font-weight:700">-</div>
-          </div>
-          <div class="card" style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);text-align:center">
-            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">运行时长</div>
-            <div id="daemon-uptime" style="font-size:20px;font-weight:700">-</div>
-          </div>
-          <div class="card" style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);text-align:center">
-            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">下一轮</div>
-            <div id="daemon-next" style="font-size:20px;font-weight:700">-</div>
-          </div>
-          <div class="card" style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);text-align:center">
-            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">Daemon 间隔(h)</div>
-            <div id="daemon-eff-interval" style="font-size:20px;font-weight:700">-</div>
-          </div>
-          <div class="card" style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);text-align:center">
-            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">每轮条数</div>
-            <div id="daemon-eff-batch" style="font-size:20px;font-weight:700">-</div>
-          </div>
-        </div>
-
-        <div style="background:var(--card);padding:20px;border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:16px">
-          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">当前任务</div>
-          <div id="daemon-current" style="font-size:15px">-</div>
-        </div>
-
-        <div style="display:flex;gap:12px;margin-bottom:24px">
-          <button class="btn btn-primary" onclick="triggerDaemon()" id="daemonTriggerBtn">⚡ 立即执行一轮</button>
-          <button class="btn btn-danger" onclick="stopDaemon()" id="daemonStopBtn">🛑 停止 Daemon</button>
-        </div>
-
-        <div style="background:#f8fafc;padding:16px;border-radius:var(--radius);border:1px solid var(--border)">
-          <div style="font-size:13px;font-weight:600;margin-bottom:8px">启动命令</div>
-          <code style="display:block;background:#1e293b;color:#e2e8f0;padding:12px 16px;border-radius:6px;font-size:13px;white-space:pre-wrap">cd scripts/video-auto-fill
-python run.py --daemon</code>
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:8px">云服务器后台运行：<code style="background:#e2e8f0;padding:2px 6px;border-radius:3px;font-size:12px">nohup python run.py --daemon > /dev/null 2>&1 &</code></div>
+          <div id="updatePreviewResult"></div>
         </div>
       </div>
     </div>
+
+    <div class="tab-panel" id="panel-daemon">
+      <div class="toolbar"><h2>采集自动化</h2></div>
+      <div id="daily-plan-admin"></div>
+      <section class="daily-channels"><h3>YouTube 频道与任务</h3>
+        <div id="daily-channels-admin"></div>
+        <button type="button" class="btn btn-sm" onclick="switchTab('coaches');loadCoaches()">管理教练与频道</button>
+      </section>
+    </div>
+
   </div>
 </div>
 
 <!-- ====== Modal Container ====== -->
 <div id="modalContainer"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/vod-js-sdk-v6@1.8.0/dist/vod-js-sdk-v6.js"></script>
 <script>
 // ============================================================
 // Config
 // ============================================================
-const API_URL = 'https://mygolfswingapp-9g2izywqa8ac3f5b-1259543736.ap-shanghai.app.tcloudbase.com/videoPlaza';
+const CLOUDBASE_VIDEO_PLAZA_API = 'https://mygolfswingapp-9g2izywqa8ac3f5b-1259543736.ap-shanghai.app.tcloudbase.com/videoPlaza';
+const CLOUDBASE_ANALYTICS_API = 'https://mygolfswingapp-9g2izywqa8ac3f5b-1259543736.ap-shanghai.app.tcloudbase.com/analytics';
+const USE_SAME_ORIGIN_API = location.hostname.endsWith('mygolfai.com.cn') && location.pathname.startsWith('/plaza/');
+const API_URL = USE_SAME_ORIGIN_API ? '/plaza-api/videoPlaza' : CLOUDBASE_VIDEO_PLAZA_API;
+const ANALYTICS_API_URL = USE_SAME_ORIGIN_API ? '/plaza-api/analytics' : CLOUDBASE_ANALYTICS_API;
 let adminKey = '';
 
 // Cached data
 let allVideos = [];
 let allCoaches = [];
 let allCategories = [];
-let videoTotalCount = 0;
-let activeCoachPanel = 'list';
 
 // ============================================================
 // API Helper
@@ -515,6 +682,44 @@ async function api(action, params = {}) {
   const data = await res.json();
   if (!data.success) throw new Error(data.error || '请求失败');
   return data;
+}
+
+async function analyticsApi(action, params = {}, timeoutMs = 20000) {
+  const body = { action, adminKey, ...params };
+  const retryableActions = new Set([
+    'getOverview', 'getDailySeries', 'getFunnel', 'getRecentEvents',
+    'adminListUsers', 'getUserTrackingDashboard', 'getHealthReports',
+    'getNotificationStatus', 'getCoachManagementUsers'
+  ]);
+  const attempts = retryableActions.has(action) ? 2 : 1;
+  let lastError;
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const separator = ANALYTICS_API_URL.includes('?') ? '&' : '?';
+      const requestUrl = `${ANALYTICS_API_URL}${separator}_request=${Date.now()}-${attempt}`;
+      const res = await fetch(requestUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || '请求失败');
+      return data;
+    } catch (error) {
+      lastError = error?.name === 'AbortError'
+        ? new Error(`请求超过 ${Math.round(timeoutMs / 1000)} 秒`)
+        : error;
+      if (attempt < attempts) continue;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError || new Error('请求失败');
 }
 
 // ============================================================
@@ -553,6 +758,12 @@ async function doLogin() {
 }
 
 function doLogout() {
+  if (window.contentStaffAdmin) void window.contentStaffAdmin.logout();
+  videoLoadId++;
+  videoListReady = false;
+  videoPage = 1;
+  allVideos = [];
+  clearSelection();
   adminKey = '';
   sessionStorage.removeItem('plaza_admin_key');
   document.getElementById('app').style.display = 'none';
@@ -565,16 +776,22 @@ function showApp() {
   document.getElementById('loginScreen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
   loadAll();
+  if (location.hash === '#content-staff') {
+    if (window.contentStaffAdmin) window.contentStaffAdmin.load();
+    else window.addEventListener('load', () => window.contentStaffAdmin?.load(), { once: true });
+  }
 }
 
-// 使用会话缓存恢复登录；不要在静态页面里写死管理密钥
-(function() {
-  const saved = sessionStorage.getItem('plaza_admin_key');
-  if (saved) {
-    adminKey = saved;
+// 仅恢复本标签页内已经验证过的会话；页面源码不再内置管理密码。
+(async function restoreAdminSession() {
+  const savedKey = sessionStorage.getItem('plaza_admin_key');
+  if (!savedKey) return;
+  try {
+    await api('adminAuth', { adminKey: savedKey });
+    adminKey = savedKey;
     showApp();
-  } else {
-    document.getElementById('loginScreen').style.display = 'flex';
+  } catch {
+    sessionStorage.removeItem('plaza_admin_key');
   }
 })();
 
@@ -586,47 +803,203 @@ function switchTab(name) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
 }
 
+async function loadClientErrors() {
+  const body = document.getElementById('clientErrorTableBody');
+  body.innerHTML = '<tr><td colspan="7" class="empty-state">加载中...</td></tr>';
+  try {
+    const data = await api('listClientErrors', { limit: 80 });
+    const rows = data.errors || [];
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="7" class="empty-state">还没有用户报错</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(item => {
+      const rawTime = item.createdAt && item.createdAt.$date ? item.createdAt.$date : item.createdAt;
+      const time = rawTime ? new Date(rawTime).toLocaleString('zh-CN') : '';
+      const video = [item.title, item.videoId].filter(Boolean).join('<br>');
+      return `<tr>
+        <td>${escapeHtml(time)}</td>
+        <td>${escapeHtml(item.screen || '')} ${escapeHtml(item.source || '')}</td>
+        <td class="cell-title">${escapeHtml(item.message || '')}</td>
+        <td class="cell-title">${escapeHtml(item.detail || '')}</td>
+        <td class="cell-title">${video}</td>
+        <td>${escapeHtml(item.userId || '未登录')}</td>
+        <td>${escapeHtml(item.device || '')}<br>${escapeHtml(item.systemVersion || '')}<br>${escapeHtml(item.appVersion || '')}</td>
+      </tr>`;
+    }).join('');
+  } catch (error) {
+    body.innerHTML = `<tr><td colspan="7" class="empty-state">${escapeHtml(error.message || '加载失败')}</td></tr>`;
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
 // ============================================================
 // Load all data
 // ============================================================
 async function loadAll() {
-  await Promise.all([loadCoaches(), loadCategories()]);
-  await loadVideos();
+  await Promise.all([loadVideos(), loadCoaches(), loadCategories(), loadQuestions()]);
 }
 
 // ============================================================
 // Videos
 // ============================================================
+const videoPageSize = 50;
+let videoPage = 1;
+let videoLoadId = 0;
+let videoListReady = false;
+
 async function loadVideos() {
+  const loadId = ++videoLoadId;
+  const info = document.getElementById('videoPageInfo');
+  const tbody = document.getElementById('videoTableBody');
+  videoListReady = false;
+  clearSelection();
+  document.getElementById('videoPrevPage').disabled = true;
+  document.getElementById('videoNextPage').disabled = true;
+  info.textContent = '加载中…';
+  tbody.innerHTML = '<tr><td colspan="16" class="empty-state">正在加载视频…</td></tr>';
   try {
-    const data = await api('adminListVideos', { limit: 500, offset: 0 });
-    allVideos = data.videos || [];
-    videoTotalCount = Number(data.total || allVideos.length);
-    renderVideos();
-    renderCoachQualityStats();
-  } catch (e) { toast(e.message, 'error'); }
+    // Load in batches from the paginated API. Its legacy time order mixes date types.
+    // If a concurrent insert/delete shifts the offsets, retry before displaying a partial list.
+    const limit = 100;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const rows = new Map();
+      let offset = 0;
+      let total;
+      do {
+        const data = await api('adminListVideos', { sortBy: 'documentId', offset, limit });
+        if (loadId !== videoLoadId) return;
+        const batch = data.videos;
+        total = data.total ?? (offset + batch.length);
+        for (const video of batch) rows.set(video._id || video.videoId, video);
+        offset += batch.length;
+        if (!batch.length) break;
+        info.textContent = `正在加载 ${rows.size} / ${total} 条`;
+      } while (offset < total);
+      if (rows.size === total) {
+        allVideos = [...rows.values()];
+        videoListReady = true;
+        renderVideos();
+        return;
+      }
+    }
+    throw new Error('视频数量在加载期间发生变化，请重新加载');
+  } catch (e) {
+    if (loadId !== videoLoadId) return;
+    allVideos = [];
+    info.textContent = '加载失败';
+    tbody.innerHTML = `<tr><td colspan="16" class="empty-state">${esc(e.message)} <button class="btn btn-sm" onclick="loadVideos()">重新加载</button></td></tr>`;
+  }
 }
 
 let selectedVideoIds = new Set();
 
+function videoTime(value) {
+  if (value == null || value === '') return null;
+  const raw = typeof value === 'object' ? value.$date ?? value : value;
+  const time = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+  const ms = new Date(time).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function videoNumber(value) {
+  return value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+function videoSortValue(v, field) {
+  if (field === 'score') return videoNumber(v.rankingScore) ?? videoNumber(v.stats?.score) ?? videoNumber(v.baseWeight);
+  if (field === 'qualityScore') return videoNumber(v.qualityReview?.qualityScore);
+  if (field === 'baseWeight') return videoNumber(v.baseWeight);
+  return videoTime(v[field]);
+}
+
+function changeVideoSort() {
+  const field = document.getElementById('videoSortBy').value;
+  const byTime = field === 'addedAt' || field === 'publishTime';
+  const direction = document.getElementById('videoSortDirection');
+  direction.options[0].textContent = byTime ? '最新在前' : '从高到低';
+  direction.options[1].textContent = byTime ? '最早在前' : '从低到高';
+  videoPage = 1;
+  clearSelection();
+  renderVideos();
+}
+
+function changeVideoPage(step) {
+  videoPage += step;
+  clearSelection();
+  renderVideos();
+}
+
+function videoPlatformLabel(video) {
+  if (video.sourcePlatformStatus != null && video.sourcePlatformStatus !== 'confirmed') return '待核对';
+  const labels = new Map([['douyin', '抖音'], ['youtube', 'YouTube']]);
+  const evidence = new Set();
+  const platform = String(video.sourcePlatform || '').trim().toLowerCase();
+  if (platform) evidence.add(platform);
+  if (/^\d{5,40}$/.test(String(video.sourceAwemeId || ''))) evidence.add('douyin');
+  try {
+    const url = new URL(video.sourceURL);
+    if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !url.port) {
+      const host = url.hostname, path = url.pathname;
+      if ((['www.douyin.com', 'douyin.com'].includes(host) && /^\/video\/\d+\/?$/.test(path)) ||
+          (host === 'v.douyin.com' && /^\/[\w-]+\/?$/.test(path))) evidence.add('douyin');
+      if ((['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(host) &&
+          ((path === '/watch' && /^[\w-]{11}$/.test(url.searchParams.get('v') || '')) || /^\/(?:shorts|live)\/[\w-]{11}\/?$/.test(path))) ||
+          (host === 'youtu.be' && /^\/[\w-]{11}\/?$/.test(path))) evidence.add('youtube');
+    }
+  } catch (_) { /* Older records may not have an original video URL. */ }
+  return evidence.size === 1 ? labels.get([...evidence][0]) || '待核对' : '待核对';
+}
+function privateDraftPreview(video) {
+  if (video.youtubeImport?.privateReviewOnly !== true || video.workflowStatus !== 'pending_review' ||
+      video.isAuthorized !== false || video.deleted || videoPlatformLabel(video) !== 'YouTube') return '';
+  let status = '';
+  if (video.mediaIntegrityStatus === 'failed') status = '素材核验失败';
+  else if (!video.vodFileId || !video.vodURL) status = '等待可播放素材';
+  else if (video.mediaIntegrityStatus !== 'verified') status = '素材核验中';
+  return status ? `<span class="cell-draft-status">待审核 · ${status}</span>` :
+    `<button type="button" class="btn btn-sm" data-cs="preview-draft" data-id="${esc(video.videoId)}">待审核 · 预览</button>`;
+}
 function renderVideos() {
+  if (!videoListReady) return;
   const tbody = document.getElementById('videoTableBody');
-  const qFilter = document.getElementById('videoQualityFilter')?.value || '';
-  const kw = (document.getElementById('videoKeywordFilter')?.value || '').trim().toLowerCase();
-  const visibleVideos = allVideos.filter(v => {
-    const q = v.qualityStatus || 'standard';
-    if (qFilter === 'unreviewed' && v.qualityReview) return false;
-    if (qFilter && qFilter !== 'unreviewed' && q !== qFilter) return false;
-    if (kw && !String(v.title || '').toLowerCase().includes(kw)) return false;
-    return true;
-  });
-  renderVideoListSummary(visibleVideos.length);
-  if (visibleVideos.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="15" class="empty-state">暂无视频，点击上方按钮添加</td></tr>';
+  const field = document.getElementById('videoSortBy').value;
+  const direction = document.getElementById('videoSortDirection').value === 'asc' ? 1 : -1;
+  const dateField = field === 'publishTime' ? 'publishTime' : 'addedAt';
+  document.getElementById('videoDateHeader').textContent = dateField === 'publishTime' ? '发布日期' : '添加日期';
+  const pages = Math.max(1, Math.ceil(allVideos.length / videoPageSize));
+  videoPage = Math.max(1, Math.min(pages, videoPage));
+  document.getElementById('videoPrevPage').disabled = videoPage <= 1;
+  document.getElementById('videoNextPage').disabled = videoPage >= pages;
+  document.getElementById('videoPageInfo').textContent = `第 ${videoPage} / ${pages} 页，共 ${allVideos.length} 条`;
+  if (allVideos.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="16" class="empty-state">暂无视频，点击上方按钮添加</td></tr>';
     return;
   }
   const SOURCE_LABELS = { official: '<span class="tag" style="background:#dbeafe;color:#2563eb">官方</span>', curated: '<span class="tag" style="background:#d1fae5;color:#059669">精选</span>', discovered: '<span class="tag" style="background:#fef3c7;color:#d97706">发现</span>' };
-  tbody.innerHTML = visibleVideos.map((v, idx) => {
+  allVideos.sort((a, b) => {
+    const x = videoSortValue(a, field);
+    const y = videoSortValue(b, field);
+    if (x !== y) {
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return direction * (x - y);
+    }
+    if (field === 'qualityScore' || field === 'baseWeight') {
+      const rankingDiff = (videoSortValue(b, 'score') ?? -Infinity) - (videoSortValue(a, 'score') ?? -Infinity);
+      if (rankingDiff) return rankingDiff;
+    }
+    const newestFirst = (videoTime(b.addedAt) ?? -Infinity) - (videoTime(a.addedAt) ?? -Infinity);
+    if (newestFirst) return newestFirst;
+    return String(a._id || a.videoId).localeCompare(String(b._id || b.videoId));
+  });
+  const offset = (videoPage - 1) * videoPageSize;
+  tbody.innerHTML = allVideos.slice(offset, offset + videoPageSize).map((v, idx) => {
     const cat = allCategories.find(c => c.id === v.categoryId);
     const parentCat = cat && cat.parentId ? allCategories.find(c => c.id === cat.parentId) : null;
     const catDisplay = cat ? (parentCat ? `${esc(parentCat.name)} › ${esc(cat.name)}` : esc(cat.name)) : (v.categoryId ? esc(v.categoryId) : '—');
@@ -634,21 +1007,23 @@ function renderVideos() {
     const tags = (v.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('');
     const thumb = v.coverURL ? `<img class="cell-thumb" src="${esc(v.coverURL)}" alt="">` : '<span style="color:#ccc">无</span>';
     const sourceLabel = SOURCE_LABELS[v.sourceType] || SOURCE_LABELS.curated;
+    const scoreHtml = renderVideoScore(v);
     const checked = selectedVideoIds.has(v.videoId) ? 'checked' : '';
-    const quality = qualityPill(v.qualityStatus || 'standard', v.qualityReview);
+    const date = videoTime(v[dateField]);
     return `<tr>
       <td><input type="checkbox" class="row-check" data-id="${esc(v.videoId)}" ${checked} onchange="onRowCheck(this)"></td>
-      <td style="color:var(--text-secondary);font-size:12px">${idx + 1}</td>
+      <td style="color:var(--text-secondary);font-size:12px">${offset + idx + 1}</td>
       <td>${thumb}</td>
       <td class="cell-title">${esc(v.title)}</td>
-      <td>${quality}</td>
       <td class="cell-fileid">${v.vodFileId ? `<span title="${esc(v.vodFileId)}" style="cursor:pointer;color:var(--text-secondary)" onclick="navigator.clipboard.writeText('${esc(v.vodFileId)}');toast('已复制 FileID')">…${esc(v.vodFileId.slice(-6))} 📋</span>` : '<span style="color:#ccc">—</span>'}</td>
       <td>${sourceLabel}</td>
+      <td class="cell-platform">${videoPlatformLabel(v)}</td>
+      <td class="score-cell">${scoreHtml}</td>
       <td class="cell-category" id="cat-cell-${esc(v.videoId)}"><span class="cat-editable" onclick="startInlineCategoryEdit('${esc(v.videoId)}')">${catDisplay}<span class="edit-icon">✏️</span></span></td>
       <td>${coach ? esc(coach.name) : (v.coachId ? esc(v.coachId) : '—')}</td>
       <td><div class="cell-tags">${tags}</div></td>
       <td>${(() => {
-        const m = {'manual':{l:'手动',bg:'#e0e7ff',c:'#4338ca'},'xiaolongxia':{l:'小龙虾',bg:'#fce7f3',c:'#db2777'},'script-单链接':{l:'单链接',bg:'#dcfce7',c:'#16a34a'},'script-轮询':{l:'轮询',bg:'#fef3c7',c:'#d97706'},'script-自动化':{l:'自动化',bg:'#dbeafe',c:'#2563eb'}};
+        const m = {'manual':{l:'手动',bg:'#e0e7ff',c:'#4338ca'},'manual-upload':{l:'手动上传',bg:'#ede9fe',c:'#6d28d9'},'xiaolongxia':{l:'小龙虾',bg:'#fce7f3',c:'#db2777'},'script-单链接':{l:'单链接',bg:'#dcfce7',c:'#16a34a'},'script-轮询':{l:'轮询',bg:'#fef3c7',c:'#d97706'},'script-自动化':{l:'自动化',bg:'#dbeafe',c:'#2563eb'}};
         const k = v.addedBy || 'manual';
         const s = m[k] || {l:k,bg:'#f3f4f6',c:'#6b7280'};
         return `<span class="tag" style="background:${s.bg};color:${s.c}">${s.l}</span>`;
@@ -659,9 +1034,10 @@ function renderVideos() {
         const s = m[k] || {l:k,bg:'#f3f4f6',c:'#6b7280'};
         return `<span class="tag" style="background:${s.bg};color:${s.c}">${s.l}</span>`;
       })()}</td>
-      <td>${v.addedAt ? new Date(v.addedAt).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '—'}</td>
+      <td>${date == null ? '—' : new Date(date).toLocaleString('zh-CN', {year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</td>
       <td>${v.stats?.views || 0}</td>
       <td class="actions">
+        ${privateDraftPreview(v)}
         <button class="btn btn-sm btn-primary" onclick="openVideoModal('${esc(v.videoId)}')">编辑</button>
         <button class="btn btn-sm btn-danger" onclick="confirmDeleteVideo('${esc(v.videoId)}','${esc(v.title)}')">删除</button>
       </td>
@@ -670,16 +1046,23 @@ function renderVideos() {
   updateBatchBar();
 }
 
-function qualityPill(status, review) {
-  const map = {
-    premium: ['优质', 'quality-premium'],
-    standard: ['普通', 'quality-standard'],
-    hidden: ['隐藏', 'quality-hidden'],
-  };
-  const [label, cls] = map[status] || map.standard;
-  const title = review && review.reason ? ` title="${esc(review.reason)}"` : '';
-  const score = review && Number.isFinite(Number(review.qualityScore)) ? `<span class="quality-score">${Math.round(Number(review.qualityScore))}分</span>` : '';
-  return `<span class="quality-pill ${cls}"${title}>${label}${score}</span>`;
+function renderVideoScore(v) {
+  const sortBy = document.getElementById('videoSortBy').value;
+  const rankingScore = videoSortValue(v, 'score') ?? '—';
+  const baseWeight = videoSortValue(v, 'baseWeight') ?? '—';
+  const qualityScore = videoSortValue(v, 'qualityScore');
+  const breakdown = v.rankingBreakdown || {};
+  const categoryRank = breakdown.categoryRank || '99';
+  const feedback = Number.isFinite(Number(breakdown.feedbackBoost)) ? Number(breakdown.feedbackBoost) : null;
+  const qualityStatus = v.qualityStatus || v.qualityReview?.qualityStatus || '';
+  const qualityText = qualityScore == null ? '质量 —' : `质量 ${qualityScore}${qualityStatus ? ' · ' + qualityStatus : ''}`;
+  const feedbackText = feedback == null ? '反馈 —' : `反馈 ${feedback}`;
+  const display = (() => {
+    if (sortBy === 'qualityScore') return { value: qualityScore ?? '—', label: '质量分' };
+    if (sortBy === 'baseWeight') return { value: baseWeight, label: '基础权重' };
+    return { value: rankingScore, label: '推荐分' };
+  })();
+  return `<div class="score-main">${esc(display.value)}</div><div class="score-sub">${esc(display.label)} · 推荐 ${esc(rankingScore)}<br>权重 ${esc(baseWeight)} · 分类 ${esc(categoryRank)}<br>${esc(qualityText)} · ${esc(feedbackText)}</div>`;
 }
 
 function onRowCheck(cb) {
@@ -689,18 +1072,11 @@ function onRowCheck(cb) {
 }
 
 function toggleSelectAll(checked) {
-  const qFilter = document.getElementById('videoQualityFilter')?.value || '';
-  const kw = (document.getElementById('videoKeywordFilter')?.value || '').trim().toLowerCase();
-  const scope = allVideos.filter(v => {
-    const q = v.qualityStatus || 'standard';
-    if (qFilter === 'unreviewed' && v.qualityReview) return false;
-    if (qFilter && qFilter !== 'unreviewed' && q !== qFilter) return false;
-    if (kw && !String(v.title || '').toLowerCase().includes(kw)) return false;
-    return true;
+  selectedVideoIds.clear();
+  document.querySelectorAll('#videoTableBody .row-check').forEach(cb => {
+    cb.checked = checked;
+    if (checked) selectedVideoIds.add(cb.dataset.id);
   });
-  if (checked) scope.forEach(v => selectedVideoIds.add(v.videoId));
-  else selectedVideoIds.clear();
-  document.querySelectorAll('.row-check').forEach(cb => cb.checked = checked);
   updateBatchBar();
 }
 
@@ -708,13 +1084,17 @@ function clearSelection() {
   selectedVideoIds.clear();
   document.querySelectorAll('.row-check').forEach(cb => cb.checked = false);
   const sa = document.querySelector('.select-all');
-  if (sa) sa.checked = false;
+  if (sa) { sa.checked = false; sa.indeterminate = false; }
   updateBatchBar();
 }
 
 function updateBatchBar() {
   const bar = document.getElementById('batchBar');
   const count = selectedVideoIds.size;
+  const selectAll = document.querySelector('#panel-videos .select-all');
+  const visibleCount = document.querySelectorAll('#videoTableBody .row-check').length;
+  selectAll.checked = count > 0 && count === visibleCount;
+  selectAll.indeterminate = count > 0 && count < visibleCount;
   document.getElementById('batchCount').textContent = count;
   bar.classList.toggle('visible', count > 0);
 }
@@ -731,22 +1111,14 @@ async function doBatchDelete() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-async function doBatchQuality(qualityStatus) {
-  const ids = [...selectedVideoIds];
-  if (ids.length === 0) return;
-  const label = { premium: '优质', standard: '普通', hidden: '隐藏' }[qualityStatus] || qualityStatus;
-  if (!confirm(`确定把 ${ids.length} 个视频设为「${label}」？\n\n隐藏视频会从用户端视频广场移除，但后台仍保留。`)) return;
-  try {
-    const data = await api('batchUpdateVideoQuality', { videoIds: ids, qualityStatus });
-    toast(`已更新 ${data.updated || ids.length} 个视频`);
-    selectedVideoIds.clear();
-    await loadVideos();
-  } catch (e) { toast(e.message, 'error'); }
+function openUploadVideoModal() {
+  openVideoModal(null, { uploadMode: true });
 }
 
-function openVideoModal(editId) {
+function openVideoModal(editId, options = {}) {
   const v = editId ? allVideos.find(x => x.videoId === editId) : null;
   const isEdit = !!v;
+  const isUploadMode = !!options.uploadMode;
   const parentCats = allCategories.filter(c => !c.parentId || c.parentId === '');
   const editParentId = v ? (v.parentCategoryId || (allCategories.find(c => c.id === v.categoryId)?.parentId || '')) : '';
   const parentCatOptions = `<option value="">— 选择一级分类 —</option>` + parentCats.map(c => `<option value="${esc(c.id)}" ${editParentId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -757,23 +1129,36 @@ function openVideoModal(editId) {
     return `<option value="${esc(c.id)}" ${v && v.coachId === c.id ? 'selected' : ''}>${esc(c.name)}${tierTag}</option>`;
   }).join('');
 
-  showModal(isEdit ? '编辑视频' : '添加视频', `
+  showModal(isEdit ? '编辑视频' : (isUploadMode ? '上传新视频' : '添加视频'), `
+    <div class="form-group workbench-media-entry" style="background:#fffbeb;padding:12px;border-radius:8px;font-size:13px;line-height:1.7">
+      新增视频、更换素材或重新发布，请通过内容工作台上传、检查素材后发布。<a href="https://www.mygolfai.com.cn/plaza/content-workbench.html#add" target="_blank" rel="noopener noreferrer">打开内容工作台 ↗</a>（在新页面打开，保留这里尚未保存的内容）
+    </div>
+    ${!isEdit && isUploadMode ? `
+    <div class="upload-panel">
+      <div class="upload-file-grid">
+        <div>
+          <label style="display:block;font-size:13px;font-weight:600;color:#2563eb;margin-bottom:6px">本地视频文件 *</label>
+          <input id="f_uploadFile" type="file" accept="video/mp4,video/quicktime,video/*">
+        </div>
+        <div>
+          <label style="display:block;font-size:13px;font-weight:600;color:#2563eb;margin-bottom:6px">封面图（可选）</label>
+          <input id="f_coverFile" type="file" accept="image/jpeg,image/png,image/webp,image/*">
+        </div>
+      </div>
+      <div class="upload-actions">
+        <button class="btn btn-primary btn-sm" type="button" onclick="uploadSelectedVodVideo()" id="uploadVodBtn">上传到腾讯 VOD</button>
+        <span class="upload-status" id="vodUploadHint">选封面图则使用它；不选则自动截视频帧。上传成功后会自动回填 FileID、播放地址、封面和时长</span>
+      </div>
+      <div class="upload-progress"><div class="upload-progress-fill" id="vodUploadProgress"></div></div>
+      <div class="upload-status" id="vodUploadStatus">请选择已完成翻译/剪辑的视频文件</div>
+    </div>` : ''}
     <div class="form-group" style="background:#fffbeb;padding:12px;border-radius:8px;border:1px dashed #e6a23c">
       <label style="color:#e6a23c">视频来源 *</label>
-      <select id="f_sourceType" onchange="onSourceTypeChange()">
+      <select id="f_sourceType" onchange="onSourceTypeChange();onPriorityTierChange()">
         <option value="official" ${v && v.sourceType === 'official' ? 'selected' : ''}>官方合作教练视频（权重100）</option>
         <option value="curated" ${!v || v.sourceType === 'curated' || !v.sourceType ? 'selected' : ''}>精选教练视频（权重50）</option>
         <option value="discovered" ${v && v.sourceType === 'discovered' ? 'selected' : ''}>发现的好视频（权重10）</option>
       </select>
-    </div>
-    <div class="form-group" style="background:#f8fafc;padding:12px;border-radius:8px;border:1px dashed var(--border)">
-      <label>视频质量 *</label>
-      <select id="f_qualityStatus">
-        <option value="premium" ${v && v.qualityStatus === 'premium' ? 'selected' : ''}>优质视频（提高排序）</option>
-        <option value="standard" ${!v || !v.qualityStatus || v.qualityStatus === 'standard' ? 'selected' : ''}>普通视频（正常展示）</option>
-        <option value="hidden" ${v && v.qualityStatus === 'hidden' ? 'selected' : ''}>隐藏视频（后台保留，用户端不展示）</option>
-      </select>
-      <div class="form-hint">${v && v.qualityReview && v.qualityReview.reason ? `AI建议：${esc(v.qualityReview.reason)}` : '低质/生活/带货/直播无主题内容建议设为隐藏'}</div>
     </div>
     <div class="form-group">
       <label>抖音来源链接</label>
@@ -796,6 +1181,22 @@ function openVideoModal(editId) {
     <div class="form-group">
       <label>标题 *</label>
       <input id="f_title" value="${v ? esc(v.title) : ''}" placeholder="视频标题">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>推荐优先级</label>
+        <select id="f_priorityTier" onchange="onPriorityTierChange()">
+          <option value="" ${v && !v.priorityTier ? 'selected' : ''}>普通（按来源权重）</option>
+          <option value="editor_high" ${(!v && isUploadMode) || (v && v.priorityTier === 'editor_high') ? 'selected' : ''}>手动精选高优先级（85）</option>
+          <option value="editor_featured" ${v && v.priorityTier === 'editor_featured' ? 'selected' : ''}>重点推荐（110）</option>
+        </select>
+        <div class="form-hint">手动上传默认高优先级，App 热门排序会更靠前</div>
+      </div>
+      <div class="form-group">
+        <label>基础权重</label>
+        <input id="f_baseWeight" type="number" min="0" max="150" value="${v ? (v.baseWeight ?? '') : (isUploadMode ? 85 : '')}" placeholder="自动">
+        <div class="form-hint">留空时按来源自动计算</div>
+      </div>
     </div>
     <div class="form-group">
       <label>VOD 播放地址 *</label>
@@ -835,6 +1236,11 @@ function openVideoModal(editId) {
       <textarea id="f_description" rows="2">${v ? esc(v.description || '') : ''}</textarea>
     </div>
     <div class="form-group">
+      <label>相关问题</label>
+      <div id="questionChecks" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      <div class="form-hint">可以不选。只显示已启用的问题。</div>
+    </div>
+    <div class="form-group">
       <label>标签</label>
       <input id="f_tags" value="${v ? (v.tags || []).join(', ') : ''}" placeholder="入门, 站位, 正版授权（逗号分隔）">
       <div id="tagSuggestions" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px"></div>
@@ -852,14 +1258,21 @@ function openVideoModal(editId) {
     if ((sourceType === 'official' || sourceType === 'curated') && !coachId) { toast('官方/精选视频必须选择教练', 'error'); return; }
 
     const BASE_WEIGHTS = { official: 100, curated: 50, discovered: 10 };
+    const PRIORITY_WEIGHTS = { editor_high: 85, editor_featured: 110 };
+    const priorityTier = document.getElementById('f_priorityTier').value;
+    const manualWeight = parseInt(document.getElementById('f_baseWeight').value, 10);
+    const baseWeight = Number.isFinite(manualWeight)
+      ? manualWeight
+      : Math.max(BASE_WEIGHTS[sourceType] || 10, PRIORITY_WEIGHTS[priorityTier] || 0);
     const payload = {
       videoId, title, vodURL,
       coverURL: document.getElementById('f_coverURL').value.trim(),
       categoryId, coachId,
       sourceType,
-      qualityStatus: document.getElementById('f_qualityStatus').value,
       sourceURL: document.getElementById('f_sourceURL').value.trim(),
-      baseWeight: BASE_WEIGHTS[sourceType] || 10,
+      baseWeight,
+      priorityTier,
+      addedBy: isUploadMode ? 'manual-upload' : 'manual',
       duration: parseInt(document.getElementById('f_duration').value) || 0,
       resolution: document.getElementById('f_resolution').value.trim() || '1080p',
       description: document.getElementById('f_description').value.trim(),
@@ -868,19 +1281,76 @@ function openVideoModal(editId) {
     };
 
     try {
-      if (isEdit) {
-        await api('updateVideo', payload);
-        toast('视频已更新');
-      } else {
-        await api('addVideo', payload);
-        toast('视频已添加');
-      }
+      await api(isEdit ? 'updateVideo' : 'addVideo', payload);
+      await api('adminSetVideoQuestions', {
+        videoId,
+        questionIds: [...document.querySelectorAll('#questionChecks input:checked')].map(input => input.value)
+      });
+      toast(isEdit ? '视频已更新' : '视频已添加');
       closeModal();
       await loadVideos();
     } catch (e) { toast(e.message, 'error'); }
   });
   updateTagSuggestions();
+  renderQuestionChecks(v);
   if (typeof onSourceTypeChange === 'function') onSourceTypeChange();
+}
+
+let allQuestions = [];
+
+async function loadQuestions() {
+  const body = document.getElementById('questionTableBody');
+  body.innerHTML = '<tr><td colspan="4" class="empty-state">加载中...</td></tr>';
+  try {
+    const data = await api('listQuestions', {});
+    allQuestions = data.questions || [];
+    if (!allQuestions.length) {
+      body.innerHTML = '<tr><td colspan="4" class="empty-state">还没有问题</td></tr>';
+      return;
+    }
+    body.innerHTML = allQuestions.map(item => `<tr>
+      <td>${escapeHtml(item.title || '')}</td>
+      <td class="cell-title">${escapeHtml(item.summary || '')}</td>
+      <td>${item.enabled ? '启用' : '停用'}</td>
+      <td><button class="btn btn-sm" onclick="editQuestion('${escapeHtml(item.questionId)}')">编辑</button></td>
+    </tr>`).join('');
+  } catch (error) {
+    body.innerHTML = `<tr><td colspan="4" class="empty-state">${escapeHtml(error.message || '加载失败')}</td></tr>`;
+  }
+}
+
+function renderQuestionChecks(video) {
+  const box = document.getElementById('questionChecks');
+  if (!box) return;
+  const selected = new Set((video && video.questions || []).map(item => item.questionId));
+  const enabled = allQuestions.filter(item => item.enabled || selected.has(item.questionId));
+  box.innerHTML = enabled.length ? enabled.map(item => `<label style="display:flex;gap:4px;align-items:center">
+    <input type="checkbox" value="${escapeHtml(item.questionId)}" ${selected.has(item.questionId) ? 'checked' : ''}>
+    ${escapeHtml(item.title)}
+  </label>`).join('') : '<span class="form-hint">先在「问题」分页里启用问题</span>';
+}
+
+function editQuestion(questionId) {
+  openQuestionModal(allQuestions.find(item => item.questionId === questionId) || {});
+}
+
+function openQuestionModal(item) {
+  const current = item || {};
+  showModal(current.questionId ? '编辑问题' : '新建问题', `
+    <div class="form-group"><label>标题</label><input id="q_title" value="${escapeHtml(current.title || '')}"></div>
+    <div class="form-group"><label>说明（可选）</label><textarea id="q_summary" rows="3">${escapeHtml(current.summary || '')}</textarea></div>
+    <div class="form-group"><label><input id="q_enabled" type="checkbox" ${current.enabled !== false ? 'checked' : ''}> 启用</label></div>
+  `, async () => {
+    await api('adminSaveQuestion', {
+      questionId: current.questionId || '',
+      title: document.getElementById('q_title').value.trim(),
+      summary: document.getElementById('q_summary').value.trim(),
+      enabled: document.getElementById('q_enabled').checked
+    });
+    toast('问题已保存');
+    closeModal();
+    await loadQuestions();
+  });
 }
 
 function onSourceTypeChange() {
@@ -905,6 +1375,180 @@ function onSourceTypeChange() {
     if (catLabel) catLabel.textContent = '二级分类（建议）';
     if (coachLabel) coachLabel.textContent = '教练（可选）';
     if (coachHint) coachHint.textContent = '如果能识别创作者，可选择对应教练';
+  }
+}
+
+function onPriorityTierChange() {
+  const sourceType = document.getElementById('f_sourceType')?.value || 'curated';
+  const priorityTier = document.getElementById('f_priorityTier')?.value || '';
+  const weightInput = document.getElementById('f_baseWeight');
+  if (!weightInput) return;
+  const BASE_WEIGHTS = { official: 100, curated: 50, discovered: 10 };
+  const PRIORITY_WEIGHTS = { editor_high: 85, editor_featured: 110 };
+  weightInput.value = priorityTier
+    ? Math.max(BASE_WEIGHTS[sourceType] || 10, PRIORITY_WEIGHTS[priorityTier] || 0)
+    : (BASE_WEIGHTS[sourceType] || 10);
+}
+
+function setVodUploadProgress(percent, message, isError = false) {
+  const fill = document.getElementById('vodUploadProgress');
+  const status = document.getElementById('vodUploadStatus');
+  if (fill) fill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  if (status) {
+    status.style.color = isError ? 'var(--danger)' : 'var(--text-secondary)';
+    status.textContent = message;
+  }
+}
+
+function getCleanFileTitle(fileName) {
+  return (fileName || '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+}
+
+function createVideoCoverFile(file) {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    let settled = false;
+
+    function done(result, error) {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      video.removeAttribute('src');
+      video.load();
+      error ? reject(error) : resolve(result);
+    }
+
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+    video.src = url;
+
+    video.addEventListener('loadedmetadata', () => {
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      video.currentTime = Math.min(Math.max(duration * 0.08, 0.6), Math.max(duration - 0.1, 0));
+    }, { once: true });
+
+    video.addEventListener('seeked', () => {
+      try {
+        const width = video.videoWidth || 1280;
+        const height = video.videoHeight || 720;
+        const maxWidth = 960;
+        const scale = Math.min(1, maxWidth / width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(blob => {
+          if (!blob) {
+            done(null, new Error('生成封面失败'));
+            return;
+          }
+          const baseName = getCleanFileTitle(file.name) || 'video-cover';
+          done(new File([blob], `${baseName}-cover.jpg`, { type: 'image/jpeg' }));
+        }, 'image/jpeg', 0.86);
+      } catch (e) {
+        done(null, e);
+      }
+    }, { once: true });
+
+    video.addEventListener('error', () => done(null, new Error('无法读取视频首帧')), { once: true });
+    setTimeout(() => {
+      if (!settled) done(null, new Error('生成封面超时'));
+    }, 12000);
+  });
+}
+
+async function uploadSelectedVodVideo() {
+  const fileInput = document.getElementById('f_uploadFile');
+  const file = fileInput?.files?.[0];
+  const coverInput = document.getElementById('f_coverFile');
+  const manualCoverFile = coverInput?.files?.[0] || null;
+  if (!file) { toast('请选择要上传的视频文件', 'error'); return; }
+  if (!window.TcVod) { toast('VOD 上传 SDK 加载失败，请刷新后重试', 'error'); return; }
+
+  const btn = document.getElementById('uploadVodBtn');
+  const titleInput = document.getElementById('f_title');
+  const cleanTitle = getCleanFileTitle(file.name);
+  if (titleInput && !titleInput.value.trim()) titleInput.value = cleanTitle;
+
+  btn.disabled = true;
+  btn.textContent = '上传中...';
+  setVodUploadProgress(1, '正在申请上传签名...');
+
+  try {
+    let coverFile = null;
+    if (manualCoverFile) {
+      coverFile = manualCoverFile;
+      setVodUploadProgress(2, '已使用你选择的封面图，正在申请上传签名...');
+    } else {
+      try {
+        setVodUploadProgress(1, '未选择封面图，正在从视频生成首帧封面...');
+        coverFile = await createVideoCoverFile(file);
+        setVodUploadProgress(2, '封面已生成，正在申请上传签名...');
+      } catch (coverErr) {
+        console.warn('createVideoCoverFile failed', coverErr);
+        setVodUploadProgress(2, '封面自动生成失败，将继续上传视频；可稍后手动填写封面 URL');
+      }
+    }
+
+    const TcVodCtor = window.TcVod.default || window.TcVod;
+    const tcVod = new TcVodCtor({
+      enableRaceRegion: false,
+      getSignature: async () => {
+        const r = await api('getVodUploadSignature');
+        return r.signature;
+      }
+    });
+    const uploader = tcVod.upload({
+      mediaFile: file,
+      coverFile,
+      mediaName: titleInput?.value.trim() || cleanTitle || file.name,
+      dynamicAccelerate: false,
+    });
+
+    uploader.on('media_progress', info => {
+      const percent = Math.round((info.percent || 0) * 100);
+      setVodUploadProgress(percent, `正在上传到腾讯 VOD：${percent}%`);
+    });
+    uploader.on('media_upload', () => {
+      setVodUploadProgress(100, '文件上传完成，正在提交 VOD...');
+    });
+
+    const done = await uploader.done();
+    const fileId = done.fileId || done.FileId || done.media?.fileId || done.video?.fileId || '';
+    const vodURL = done.video?.url || done.video?.Url || done.media?.url || done.mediaUrl || done.url || '';
+    const coverURL = done.cover?.url || done.cover?.Url || '';
+
+    if (!fileId) {
+      throw new Error('上传完成但未返回 FileID，请到 VOD 控制台确认后手动填写');
+    }
+
+    document.getElementById('f_fileId').value = fileId;
+    if (!document.getElementById('f_videoId').value.trim()) {
+      document.getElementById('f_videoId').value = `VOD_${fileId}`;
+    }
+    if (vodURL) document.getElementById('f_vodURL').value = vodURL;
+    if (coverURL) document.getElementById('f_coverURL').value = coverURL;
+
+    setVodUploadProgress(100, `上传成功，FileID：${fileId}。正在同步元数据...`);
+    try {
+      await fetchVodInfo();
+    } catch (e) {
+      console.warn('fetchVodInfo after upload failed', e);
+    }
+    toast('视频已上传到 VOD，请补齐分类和教练后发布');
+    setVodUploadProgress(100, `上传成功，FileID：${fileId}`);
+  } catch (e) {
+    setVodUploadProgress(0, '上传失败：' + e.message, true);
+    toast(e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '上传到腾讯 VOD';
   }
 }
 
@@ -1034,28 +1678,20 @@ async function loadCoaches() {
     const data = await api('adminListCoaches');
     allCoaches = data.coaches || [];
     renderCoaches();
-    renderCoachQualityStats();
+    renderAutomationChannels();
   } catch (e) { toast(e.message, 'error'); }
-}
-
-function switchCoachPanel(panel) {
-  activeCoachPanel = panel === 'stats' ? 'stats' : 'list';
-  document.getElementById('coachPanelList')?.classList.toggle('active', activeCoachPanel === 'list');
-  document.getElementById('coachPanelStats')?.classList.toggle('active', activeCoachPanel === 'stats');
-  document.getElementById('coachPanelListBtn')?.classList.toggle('active', activeCoachPanel === 'list');
-  document.getElementById('coachPanelStatsBtn')?.classList.toggle('active', activeCoachPanel === 'stats');
-  if (activeCoachPanel === 'stats') renderCoachQualityStats();
 }
 
 function renderCoaches() {
   const tbody = document.getElementById('coachTableBody');
   if (allCoaches.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">暂无教练，点击上方按钮添加</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">暂无教练，点击上方按钮添加</td></tr>';
     return;
   }
   tbody.innerHTML = allCoaches.map(c => {
     const avatar = c.avatarURL ? `<img class="cell-thumb" src="${esc(c.avatarURL)}" style="width:36px;height:36px;border-radius:50%;">` : '—';
-    const links = (c.externalLinks || []).map(l => `<a href="${esc(l.url)}" target="_blank">${esc(l.platform)}</a>`).join(' · ');
+    const youtubeLink = (c.externalLinks || []).find(link => link.platform === 'youtube' && link.url);
+    const links = (c.externalLinks || []).filter(link => link.platform !== 'youtube').map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.platform)}</a>`).join(' · ');
     const tierLabel = c.tier === 'official_partner' ? '<span class="tag" style="background:#dbeafe;color:#2563eb">官方合作</span>' : c.tier === 'pending' ? '<span class="tag" style="background:#f3f4f6;color:#6b7280">待确认</span>' : '<span class="tag" style="background:#d1fae5;color:#059669">精选</span>';
     const autoFill = c.autoFillEnabled === false ? '<span class="tag" style="background:#fee2e2;color:#b91c1c">已关</span>' : '<span class="tag" style="background:#dcfce7;color:#15803d">开启</span>';
     return `<tr>
@@ -1065,102 +1701,14 @@ function renderCoaches() {
       <td>${tierLabel}</td>
       <td>${esc(c.certification || '—')}</td>
       <td>${autoFill}</td>
+      <td>${youtubeLink ? '<button type="button" class="btn btn-sm" data-cs="youtube-channel" data-id="' + esc(c.id) + '">频道与采集设置</button>' : '未绑定'}</td>
       <td>${links || '—'}</td>
       <td class="actions">
-        <button class="btn btn-sm btn-success" onclick="manualFetchCoach('${esc(c.id)}','${esc(c.name)}')" title="从该教练抖音主页抓取并发布 1 条新视频">抓取1条</button>
         <button class="btn btn-sm btn-primary" onclick="openCoachModal('${esc(c.id)}')">编辑</button>
         <button class="btn btn-sm btn-danger" onclick="confirmDeleteCoach('${esc(c.id)}','${esc(c.name)}')">删除</button>
       </td>
     </tr>`;
   }).join('');
-}
-
-function coachTierBadge(c) {
-  if (!c) return '<span class="tag" style="background:#f3f4f6;color:#6b7280">未指定</span>';
-  if (c.tier === 'official_partner') return '<span class="tag" style="background:#dbeafe;color:#2563eb">官方合作</span>';
-  if (c.tier === 'pending') return '<span class="tag" style="background:#f3f4f6;color:#6b7280">待确认</span>';
-  return '<span class="tag" style="background:#d1fae5;color:#059669">精选</span>';
-}
-
-function renderCoachQualityStats() {
-  const tbody = document.getElementById('coachStatsTableBody');
-  if (!tbody) return;
-  if (!allCoaches.length && !allVideos.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">暂无统计数据</td></tr>';
-    return;
-  }
-  const statsByCoach = new Map();
-  allCoaches.forEach(c => statsByCoach.set(c.id, {
-    coach: c,
-    total: 0,
-    premium: 0,
-    standard: 0,
-    hidden: 0,
-    scoreSum: 0,
-    scored: 0,
-  }));
-  allVideos.forEach(v => {
-    const key = v.coachId || '__missing__';
-    if (!statsByCoach.has(key)) {
-      statsByCoach.set(key, {
-        coach: key === '__missing__' ? null : { id: key, name: key, tier: 'pending' },
-        total: 0,
-        premium: 0,
-        standard: 0,
-        hidden: 0,
-        scoreSum: 0,
-        scored: 0,
-      });
-    }
-    const s = statsByCoach.get(key);
-    const q = v.qualityStatus || 'standard';
-    s.total += 1;
-    if (q === 'premium') s.premium += 1;
-    else if (q === 'hidden') s.hidden += 1;
-    else s.standard += 1;
-    const score = Number(v.qualityReview?.qualityScore);
-    if (Number.isFinite(score)) {
-      s.scoreSum += score;
-      s.scored += 1;
-    }
-  });
-  const rows = Array.from(statsByCoach.values())
-    .sort((a, b) => b.total - a.total || b.premium - a.premium || String(a.coach?.name || '').localeCompare(String(b.coach?.name || ''), 'zh-CN'));
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">暂无统计数据</td></tr>';
-    return;
-  }
-  tbody.innerHTML = rows.map(s => {
-    const c = s.coach;
-    const avgScore = s.scored ? Math.round(s.scoreSum / s.scored) : null;
-    const premiumRate = s.total ? Math.round((s.premium / s.total) * 100) : 0;
-    return `<tr>
-      <td>
-        <div style="font-weight:600">${esc(c?.name || '未指定教练')}</div>
-        <div class="stat-muted">${esc(c?.id || 'coachId 为空')}</div>
-      </td>
-      <td>${coachTierBadge(c)}</td>
-      <td><span class="stat-num">${s.total}</span></td>
-      <td><span class="quality-pill quality-premium">优质 <span class="quality-score">${s.premium}</span></span></td>
-      <td><span class="quality-pill quality-standard">普通 <span class="quality-score">${s.standard}</span></span></td>
-      <td><span class="quality-pill quality-hidden">隐藏 <span class="quality-score">${s.hidden}</span></span></td>
-      <td>${avgScore === null ? '<span class="stat-muted">-</span>' : `<span class="stat-num">${avgScore}</span><span class="stat-muted">分</span>`}</td>
-      <td><span class="stat-num">${premiumRate}</span><span class="stat-muted">%</span></td>
-    </tr>`;
-  }).join('');
-}
-
-function renderVideoListSummary(visibleCount) {
-  const el = document.getElementById('videoListSummary');
-  if (!el) return;
-  const counts = allVideos.reduce((acc, v) => {
-    const q = v.qualityStatus || 'standard';
-    acc[q] = (acc[q] || 0) + 1;
-    if (!v.qualityReview) acc.unreviewed += 1;
-    return acc;
-  }, { premium: 0, standard: 0, hidden: 0, unreviewed: 0 });
-  const totalText = videoTotalCount > allVideos.length ? `${allVideos.length}/${videoTotalCount}` : String(allVideos.length);
-  el.textContent = `显示 ${visibleCount} 条｜已加载 ${totalText} 条｜优质 ${counts.premium}｜普通 ${counts.standard}｜隐藏 ${counts.hidden}｜未评估 ${counts.unreviewed}`;
 }
 
 const PLATFORM_OPTIONS = [
@@ -1176,22 +1724,13 @@ function openCoachModal(editId) {
   const isEdit = !!c;
   const links = c ? (c.externalLinks || []) : [];
   const badges = c ? (c.badges || []) : [];
-  const linksHtml = links.length > 0
-    ? links.map((l, i) => linkRowHtml(i, l.platform, l.url, l.displayName || '')).join('')
+  const youtube = links.find(link => link.platform === 'youtube');
+  const otherLinks = links.filter(link => link !== youtube);
+  const linksHtml = otherLinks.length > 0
+    ? otherLinks.map((l, i) => linkRowHtml(i, l.platform, l.url, l.displayName || '')).join('')
     : linkRowHtml(0, '', '', '');
 
   showModal(isEdit ? '编辑教练' : '添加教练', `
-    ${!isEdit ? `
-    <div class="form-group source-resolver">
-      <label>从抖音链接解析</label>
-      <div class="source-resolver-row">
-        <textarea id="f_sourceUrl" rows="2" placeholder="粘贴抖音主页链接、视频链接或分享文本"></textarea>
-        <button type="button" class="btn btn-primary" onclick="resolveCoachSourceFromInput()" id="resolveCoachBtn">解析来源</button>
-      </div>
-      <div class="form-hint">解析后会自动填充昵称、头像、候选 ID 和抖音主页链接；保存前仍可手动修改。</div>
-      <div class="source-resolver-status" id="sourceResolveStatus"></div>
-    </div>
-    ` : ''}
     <div class="form-group">
       <label>教练 ID</label>
       <input id="f_coachId" value="${c ? esc(c.id) : ''}" ${isEdit ? 'readonly style="background:#f5f5f5"' : ''} placeholder="唯一标识，如 coach_001">
@@ -1210,13 +1749,17 @@ function openCoachModal(editId) {
       <div class="form-hint">官方合作 = 已联系合作，权重最高；精选 = 你觉得不错的教练；待确认 = 尚未确认，权重最低</div>
     </div>
     <div class="form-group">
-      <label>抖音号</label>
-      <input id="f_douyinId" value="${c ? esc(c.douyinId || '') : ''}" placeholder="用户主页显示的抖音号；没有拿到时可留空">
+      <label for="f_youtubeChannel">YouTube 博主频道</label>
+      <input id="f_youtubeChannel" maxlength="512" value="${esc(youtube?.url || '')}" placeholder="例如 https://www.youtube.com/@louisgolf">
+      <div class="form-hint">已核对的博主可填 @账号或主页链接；其他频道可填固定 ID 或 /channel/ 链接。保存后可设置要扫描的栏目。</div>
     </div>
     <div class="form-group">
-      <label>抖音 sec_uid</label>
-      <input id="f_secUid" value="${c ? esc(c.secUid || '') : ''}" placeholder="抖音主页内部ID，链接解析自动填充" readonly style="background:#f5f5f5">
-      <div class="form-hint">自动抓取优先使用平台主页 URL；该字段用于记录内部来源身份，通常无需手动修改。</div>
+      <label for="f_youtubeDisplay">YouTube 展示账号</label>
+      <input id="f_youtubeDisplay" maxlength="150" value="${esc(youtube?.displayName || '')}" placeholder="@频道账号（选填）">
+    </div>
+    <div class="form-group">
+      <label>抖音 ID</label>
+      <input id="f_douyinId" value="${c ? esc(c.douyinId || '') : ''}" placeholder="抖音账号唯一标识（用于自动匹配视频）">
     </div>
     <div class="form-group">
       <label style="display:flex;align-items:flex-start;gap:10px;font-weight:normal;cursor:pointer;line-height:1.5">
@@ -1246,6 +1789,7 @@ function openCoachModal(editId) {
         ${c && c.avatarURL ? `<img src="${esc(c.avatarURL)}" class="img-preview avatar" id="avatarPreview">` : `<div class="img-upload-hint"><span class="icon">📷</span>点击选择头像图片<br>（建议 300×300，不超过 2MB）</div>`}
         <div class="img-upload-status" id="avatarUploadStatus"></div>
       </div>
+      <div class="form-hint">绑定 YouTube 频道后，已接入工作台的 Windows 采集机会在同步时补上空头像。</div>
       <input type="hidden" id="f_avatarURL" value="${c ? esc(c.avatarURL || '') : ''}">
       <details class="img-url-fallback">
         <summary>手动填写 URL</summary>
@@ -1279,7 +1823,7 @@ function openCoachModal(editId) {
     </div>
     <div class="form-group">
       <label>外部链接（平台主页）</label>
-      <div class="form-hint" style="margin-bottom:8px">每行：平台 + <b>主页/业务 URL</b>（自动化、跳转用）+ 可选 <b>App 展示账号</b>（用户端可见；抖音请填写抖音号，拿不到时留空手填）</div>
+      <div class="form-hint" style="margin-bottom:8px">每行：平台 + <b>主页/业务 URL</b>（自动化、跳转用）+ 可选 <b>App 展示账号</b>（用户端可见、可复制去抖音/B 站等搜索）</div>
       <div class="links-editor" id="linksEditor">${linksHtml}</div>
       <button class="btn btn-sm" style="margin-top:8px" onclick="addLinkRow()">+ 添加平台</button>
     </div>
@@ -1300,6 +1844,14 @@ function openCoachModal(editId) {
 
     const linkRows = document.querySelectorAll('#linksEditor .link-row');
     const externalLinks = [];
+    const enteredChannel = document.getElementById('f_youtubeChannel').value.trim();
+    const channel = canonicalCoachYouTubeUrl(enteredChannel) || (enteredChannel === youtube?.url ? enteredChannel : '');
+    const display = document.getElementById('f_youtubeDisplay').value.trim();
+    if (enteredChannel && !channel) {
+      toast('暂时无法识别这个频道。请填写其固定频道 ID，或粘贴 youtube.com/channel/… 形式的频道链接。','error'); return;
+    }
+    if (display && !channel) { toast('请填写 YouTube 频道。','error'); return; }
+    if (channel) externalLinks.push({...youtube, platform:'youtube', label:'YouTube', url:channel, displayName:display});
     linkRows.forEach(row => {
       const p = row.querySelector('.link-platform').value;
       const u = row.querySelector('.link-url').value.trim();
@@ -1315,7 +1867,6 @@ function openCoachModal(editId) {
       name,
       tier: document.getElementById('f_coachTier').value,
       douyinId: document.getElementById('f_douyinId').value.trim(),
-      secUid: document.getElementById('f_secUid').value.trim(),
       autoFillEnabled: document.getElementById('f_autoFillEnabled').checked,
       avatarURL: document.getElementById('f_avatarURL').value.trim(),
       bannerURL: document.getElementById('f_bannerURL').value.trim(),
@@ -1328,6 +1879,7 @@ function openCoachModal(editId) {
 
     try {
       if (isEdit) {
+        if (payload.avatarURL === (c.avatarURL || '')) delete payload.avatarURL;
         await api('updateCoach', payload);
         toast('教练已更新');
       } else {
@@ -1349,9 +1901,28 @@ function onCoachTierChange() {
   officialCb.checked = (tier === 'official_partner');
 }
 
+function canonicalCoachYouTubeUrl(input) {
+  const base = 'https://www.youtube.com/channel/';
+  if (/^UC[\w-]{22}$/.test(input)) return base + input;
+  try {
+    const u = new URL(input.startsWith('@') ? 'https://www.youtube.com/' + input : input);
+    if (u.protocol !== 'https:' || u.port || u.username || u.password ||
+        !['www.youtube.com','youtube.com','m.youtube.com'].includes(u.hostname)) return '';
+    const path = u.pathname.replace(/\/$/, '').replace(/\/(?:videos|shorts|featured|streams|playlists)$/, '');
+    const byId = path.match(/^\/channel\/(UC[\w-]{22})$/);
+    if (byId) return base + byId[1];
+    const known = new Map([
+      ['/@louisgolf', 'UCJZ2-QLv4tZ5DgcFY4nETgA'],
+      ['/@aylexgolf', 'UCYXtE2gUPelNMsSeerM9JVQ'],
+      ['/@henryfall_golf', 'UCO1Zt5n4U57nscW9ytCBVKw']
+    ]);
+    const id = known.get(path.toLowerCase());
+    return id ? base + id : '';
+  } catch (_) { return ''; }
+}
 function linkRowHtml(idx, platform, url, displayName) {
   const dn = displayName || '';
-  const options = PLATFORM_OPTIONS.map(o =>
+  const options = PLATFORM_OPTIONS.filter(o => o.value !== 'youtube' || platform === 'youtube').map(o =>
     `<option value="${o.value}" ${platform === o.value ? 'selected' : ''}>${o.icon} ${o.label}</option>`
   ).join('');
   return `<div class="link-row">
@@ -1365,76 +1936,12 @@ function linkRowHtml(idx, platform, url, displayName) {
     <span class="link-field-hint">主页 / 业务 URL</span>
     <input class="link-url" value="${esc(url)}" placeholder="https://...（自动化、跳转用）">
     <span class="link-field-hint">App 展示账号（可选）</span>
-    <input class="link-display" value="${esc(dn)}" placeholder="抖音号 / B站账号；拿不到时留空手填">
+    <input class="link-display" value="${esc(dn)}" placeholder="用户端可见，可复制到抖音/B站等搜索">
   </div>`;
 }
 function addLinkRow() {
   const editor = document.getElementById('linksEditor');
   editor.insertAdjacentHTML('beforeend', linkRowHtml(editor.children.length, '', '', ''));
-}
-
-function upsertExternalLink(platform, url, displayName) {
-  const editor = document.getElementById('linksEditor');
-  if (!editor || !url) return;
-  let row = Array.from(editor.querySelectorAll('.link-row')).find(r => r.querySelector('.link-platform')?.value === platform);
-  if (!row) {
-    const emptyRow = Array.from(editor.querySelectorAll('.link-row')).find(r => !r.querySelector('.link-platform')?.value && !r.querySelector('.link-url')?.value.trim());
-    row = emptyRow || (() => {
-      editor.insertAdjacentHTML('beforeend', linkRowHtml(editor.children.length, '', '', ''));
-      return editor.lastElementChild;
-    })();
-  }
-  row.querySelector('.link-platform').value = platform;
-  row.querySelector('.link-url').value = url;
-  row.querySelector('.link-display').value = displayName || '';
-}
-
-async function resolveCoachSourceFromInput() {
-  const input = document.getElementById('f_sourceUrl');
-  const btn = document.getElementById('resolveCoachBtn');
-  const status = document.getElementById('sourceResolveStatus');
-  const urlOrText = input?.value.trim();
-  if (!urlOrText) {
-    status.textContent = '请先粘贴抖音主页、视频链接或分享文本';
-    status.className = 'source-resolver-status error';
-    return;
-  }
-  btn.disabled = true;
-  btn.textContent = '解析中...';
-  status.textContent = '正在读取来源信息...';
-  status.className = 'source-resolver-status';
-  try {
-    const data = await api('resolveCoachSource', { urlOrText });
-    const r = data.result || data;
-    if (!r || !r.name) throw new Error('解析结果缺少昵称信息');
-
-    const coachIdEl = document.getElementById('f_coachId');
-    if (coachIdEl && !coachIdEl.value.trim()) coachIdEl.value = r.suggestedCoachId || '';
-    document.getElementById('f_coachName').value = r.name || '';
-    document.getElementById('f_douyinId').value = r.douyinId || r.displayName || '';
-    document.getElementById('f_secUid').value = r.secUid || '';
-    document.getElementById('f_autoFillEnabled').checked = true;
-    if (r.avatarURL) {
-      document.getElementById('f_avatarURL').value = r.avatarURL;
-      const manual = document.getElementById('f_avatarURL_manual');
-      if (manual) manual.value = r.avatarURL;
-      updatePreviewFromUrl('avatar', r.avatarURL);
-    }
-    if (r.sourceURL) {
-      upsertExternalLink('douyin', r.sourceURL, r.displayName || r.douyinId || '');
-    }
-
-    const warns = Array.isArray(r.warnings) && r.warnings.length ? `；提示：${r.warnings.join('；')}` : '';
-    status.textContent = `已填充：${r.name}${warns}`;
-    status.className = 'source-resolver-status success';
-    toast('来源解析完成，请确认后保存');
-  } catch (e) {
-    status.textContent = '解析失败：' + e.message;
-    status.className = 'source-resolver-status error';
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '解析来源';
-  }
 }
 
 // ============================================================
@@ -1566,84 +2073,263 @@ async function confirmDeleteCoach(coachId, name) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-async function manualFetchCoach(coachId, name) {
-  if (!confirm(`确定为「${name}」立即抓取并发布 1 条新视频？\\n\\n这会下载原视频、上传腾讯 VOD，并发布到视频广场。`)) return;
-  const buttons = Array.from(document.querySelectorAll('button'));
-  const btn = buttons.find(b => b.textContent.trim() === '抓取1条' && b.getAttribute('onclick')?.includes(coachId));
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '抓取中...';
-  }
-  try {
-    const res = await fetch('/api/manual-fetch-coach', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ coachId }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      throw new Error(data.error || `HTTP ${res.status}`);
-    }
-    const video = data.video || {};
-    toast(`抓取成功：${video.videoId || video.awemeId || coachId}`);
-    await loadVideos();
-  } catch (e) {
-    toast('抓取失败：' + e.message, 'error');
-    console.error('manualFetchCoach failed', e);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = '抓取1条';
-    }
-  }
-}
-
 // ============================================================
 // Categories
 // ============================================================
+let categoryRankingConfig = {
+  manualWeightPct: 60,
+  videoCountSaturation: 30,
+  topParentLimit: 8,
+  topSubcategoryLimit: 10,
+  minVideoCount: 1,
+  minScore: 0,
+};
+
+function calcCatManualScore(sortOrder) {
+  const rank = Number(sortOrder);
+  if (!Number.isFinite(rank) || rank <= 0) return 0;
+  if (rank <= 1) return 100;
+  if (rank <= 2) return 88;
+  if (rank <= 3) return 76;
+  if (rank <= 5) return 62;
+  if (rank <= 10) return 42;
+  if (rank <= 20) return 24;
+  if (rank <= 50) return 10;
+  return 0;
+}
+
+function calcCatVideoScore(videoCount, saturation) {
+  const count = Math.max(0, Number(videoCount) || 0);
+  if (count <= 0) return 0;
+  const k = Math.max(1, Number(saturation) || 30);
+  return Math.min(100, (Math.log1p(count) / Math.log1p(k)) * 100);
+}
+
+function round1(n) { return Math.round(n * 10) / 10; }
+
+function readCategoryRankingForm() {
+  const getNum = (id, fallback) => {
+    const el = document.getElementById(id);
+    const n = el ? Number(el.value) : NaN;
+    return Number.isFinite(n) ? n : fallback;
+  };
+  return {
+    manualWeightPct: Math.min(100, Math.max(0, Math.round(getNum('cfg_manualWeightPct', categoryRankingConfig.manualWeightPct)))),
+    videoCountSaturation: Math.min(500, Math.max(3, Math.round(getNum('cfg_videoCountSaturation', categoryRankingConfig.videoCountSaturation)))),
+    topParentLimit: Math.min(100, Math.max(0, Math.round(getNum('cfg_topParentLimit', categoryRankingConfig.topParentLimit)))),
+    topSubcategoryLimit: Math.min(100, Math.max(0, Math.round(getNum('cfg_topSubcategoryLimit', categoryRankingConfig.topSubcategoryLimit)))),
+    minVideoCount: Math.min(500, Math.max(0, Math.round(getNum('cfg_minVideoCount', categoryRankingConfig.minVideoCount)))),
+    minScore: Math.min(100, Math.max(0, round1(getNum('cfg_minScore', categoryRankingConfig.minScore)))),
+  };
+}
+
+function syncCategoryRankingForm(cfg) {
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setVal('cfg_manualWeightPct', cfg.manualWeightPct);
+  setVal('cfg_videoCountSaturation', cfg.videoCountSaturation);
+  setVal('cfg_topParentLimit', cfg.topParentLimit);
+  setVal('cfg_topSubcategoryLimit', cfg.topSubcategoryLimit);
+  setVal('cfg_minVideoCount', cfg.minVideoCount);
+  setVal('cfg_minScore', cfg.minScore);
+  const lblM = document.getElementById('lblManualWeightPct');
+  const lblV = document.getElementById('lblVideoWeightPct');
+  if (lblM) lblM.textContent = `${cfg.manualWeightPct}%`;
+  if (lblV) lblV.textContent = `${100 - cfg.manualWeightPct}%`;
+}
+
+function computeClientCategoryPreview(categories, cfg) {
+  const manualRatio = cfg.manualWeightPct / 100;
+  const videoRatio = 1 - manualRatio;
+  const scored = categories.map(c => {
+    const videoCount = Number(c.videoCount) || 0;
+    const manualScore = round1(calcCatManualScore(c.sortOrder));
+    const videoCountScore = round1(calcCatVideoScore(videoCount, cfg.videoCountSaturation));
+    const rankingScore = round1(manualScore * manualRatio + videoCountScore * videoRatio);
+    return {
+      ...c,
+      hiddenInApp: Boolean(c.hiddenInApp),
+      excludeFromRanking: Boolean(c.excludeFromRanking),
+      videoCount,
+      manualScore,
+      videoCountScore,
+      rankingScore,
+      displayRank: null,
+      inTopStrip: false,
+    };
+  });
+  const rankGroup = (items, topLimit) => {
+    const ranked = items
+      .filter(c => !c.hiddenInApp && !c.excludeFromRanking && c.videoCount >= cfg.minVideoCount && c.rankingScore >= cfg.minScore)
+      .sort((a, b) =>
+        (b.rankingScore - a.rankingScore) ||
+        (b.videoCount - a.videoCount) ||
+        ((a.sortOrder || 99) - (b.sortOrder || 99)) ||
+        String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN')
+      );
+    ranked.forEach((item, idx) => {
+      item.displayRank = idx + 1;
+      item.inTopStrip = topLimit === 0 || idx < topLimit;
+    });
+    return ranked;
+  };
+  const parents = scored.filter(c => !c.parentId || c.parentId === '');
+  const children = scored.filter(c => c.parentId && c.parentId !== '');
+  rankGroup(parents, cfg.topParentLimit);
+  rankGroup(children, cfg.topSubcategoryLimit);
+  return { scored, parents, children };
+}
+
+function onCategoryRankingInputChange() {
+  const cfg = readCategoryRankingForm();
+  const lblM = document.getElementById('lblManualWeightPct');
+  const lblV = document.getElementById('lblVideoWeightPct');
+  if (lblM) lblM.textContent = `${cfg.manualWeightPct}%`;
+  if (lblV) lblV.textContent = `${100 - cfg.manualWeightPct}%`;
+  renderCategories(cfg);
+}
+
+async function saveCategoryRankingConfig() {
+  const btn = document.getElementById('btnSaveCategoryRanking');
+  const cfg = readCategoryRankingForm();
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('setCategoryRankingConfig', cfg);
+    categoryRankingConfig = res.config || cfg;
+    toast('分类排序与评分规则已保存');
+    await loadCategories();
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function toggleCategoryFlag(categoryId, field, checked) {
+  try {
+    await api('updateCategory', { categoryId, [field]: Boolean(checked) });
+    const target = allCategories.find(c => c.id === categoryId);
+    if (target) target[field] = Boolean(checked);
+    renderCategories(readCategoryRankingForm());
+    toast('分类显示设置已更新');
+  } catch (e) {
+    toast(e.message, 'error');
+    await loadCategories();
+  }
+}
+
 async function loadCategories() {
   try {
     const data = await api('getCategories');
     allCategories = data.categories || [];
-    renderCategories();
+    if (data.rankingConfig) {
+      categoryRankingConfig = { ...categoryRankingConfig, ...data.rankingConfig };
+    }
+    syncCategoryRankingForm(categoryRankingConfig);
+    renderCategories(categoryRankingConfig);
   } catch (e) { toast(e.message, 'error'); }
 }
 
-function renderCategories() {
+function renderStatusBadge(item) {
+  if (item.hiddenInApp) {
+    return '<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;background:#fee2e2;color:#b91c1c">已隐藏</span>';
+  }
+  if (item.excludeFromRanking) {
+    return '<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;background:#f3f4f6;color:#4b5563">不参评·弹窗</span>';
+  }
+  if (item.inTopStrip && item.displayRank) {
+    return `<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;background:#dcfce7;color:#166534;font-weight:600">横滑 #${item.displayRank}</span>`;
+  }
+  if (item.displayRank) {
+    return `<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;background:#fef3c7;color:#92400e">弹窗 #${item.displayRank}</span>`;
+  }
+  return '<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;background:#f3f4f6;color:#6b7280">未达门槛·弹窗</span>';
+}
+
+function renderCategories(overrideCfg) {
   const tbody = document.getElementById('categoryTableBody');
+  const cfg = overrideCfg || categoryRankingConfig;
+  const topEl = document.getElementById('previewParentTopStrip');
+  const overflowEl = document.getElementById('previewParentOverflow');
+
   if (allCategories.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">暂无分类，点击上方按钮添加</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">暂无分类，点击上方按钮添加</td></tr>';
+    if (topEl) topEl.textContent = '暂无分类';
+    if (overflowEl) overflowEl.textContent = '—';
     return;
   }
-  const parents = allCategories.filter(c => !c.parentId || c.parentId === '').sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-  const childrenOf = (pid) => allCategories.filter(c => c.parentId === pid).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+
+  const { scored, parents, children } = computeClientCategoryPreview(allCategories, cfg);
+  const sortForDisplay = (a, b) => {
+    const aHidden = a.hiddenInApp ? 1 : 0;
+    const bHidden = b.hiddenInApp ? 1 : 0;
+    if (aHidden !== bHidden) return aHidden - bHidden;
+    const aRank = a.displayRank ?? 9999;
+    const bRank = b.displayRank ?? 9999;
+    if (aRank !== bRank) return aRank - bRank;
+    return (b.rankingScore - a.rankingScore) || ((a.sortOrder || 99) - (b.sortOrder || 99));
+  };
+
+  const sortedParents = [...parents].sort(sortForDisplay);
+  const topParents = sortedParents.filter(p => p.inTopStrip);
+  const overflowParents = sortedParents.filter(p => !p.hiddenInApp && !p.inTopStrip);
+  if (topEl) {
+    const chips = ['全部', ...topParents.map(p => `${p.name}(${p.rankingScore})`)];
+    topEl.textContent = chips.join('  ›  ');
+  }
+  if (overflowEl) {
+    overflowEl.textContent = overflowParents.length
+      ? overflowParents.map(p => `${p.name}(${p.videoCount}条)`).join('、')
+      : '无（所有未隐藏分类均在横滑栏内）';
+  }
+
+  const childrenOf = (pid) => children.filter(c => c.parentId === pid).sort(sortForDisplay);
   let html = '';
-  for (const p of parents) {
+  for (const p of sortedParents) {
     const descHtml = p.description
       ? `<span class="desc-editable" onclick="startInlineDescEdit('${esc(p.id)}')">${esc(p.description)}</span>`
       : `<span class="desc-placeholder" onclick="startInlineDescEdit('${esc(p.id)}')">点击添加描述</span>`;
-    html += `<tr style="background:#f0f7ff;font-weight:600">
+    const rowOpacity = p.hiddenInApp ? 'opacity:0.55;' : '';
+    html += `<tr style="background:#f0f7ff;font-weight:600;${rowOpacity}">
       <td>📂 一级</td>
-      <td>${esc(p.id)}</td>
-      <td>${esc(p.name)}</td>
-      <td class="desc-cell" id="desc-cell-${esc(p.id)}">${descHtml}</td>
-      <td>${esc(p.icon || '—')}</td>
+      <td>${renderStatusBadge(p)}</td>
+      <td>${esc(p.name)}<div style="font-size:11px;color:#6b7280;font-weight:400">${esc(p.id)} · ${esc(p.icon || '—')}</div></td>
+      <td>${p.videoCount}</td>
+      <td><strong>${p.rankingScore}</strong><div style="font-size:11px;color:#6b7280;font-weight:400">人工 ${p.manualScore} · 数量 ${p.videoCountScore}</div></td>
       <td>${p.sortOrder ?? '—'}</td>
+      <td style="font-weight:400;white-space:nowrap">
+        <label style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;cursor:pointer;font-size:12px">
+          <input type="checkbox" ${p.hiddenInApp ? 'checked' : ''} onchange="toggleCategoryFlag('${esc(p.id)}','hiddenInApp',this.checked)"> 不显示
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:12px">
+          <input type="checkbox" ${p.excludeFromRanking ? 'checked' : ''} onchange="toggleCategoryFlag('${esc(p.id)}','excludeFromRanking',this.checked)"> 不参评
+        </label>
+      </td>
+      <td class="desc-cell" id="desc-cell-${esc(p.id)}">${descHtml}</td>
       <td class="actions">
         <button class="btn btn-sm" style="background:#10b981;color:#fff" onclick="openCategoryModal(null,'${esc(p.id)}')">+ 子分类</button>
         <button class="btn btn-sm btn-primary" onclick="openCategoryModal('${esc(p.id)}')">编辑</button>
         <button class="btn btn-sm btn-danger" onclick="confirmDeleteCategory('${esc(p.id)}','${esc(p.name)}')">删除</button>
       </td>
     </tr>`;
-    const children = childrenOf(p.id);
-    for (const child of children) {
-      html += `<tr>
+    const kids = childrenOf(p.id);
+    for (const child of kids) {
+      const childOpacity = child.hiddenInApp ? 'opacity:0.55;' : '';
+      html += `<tr style="${childOpacity}">
         <td style="padding-left:24px;color:#6b7280">└ 二级</td>
-        <td>${esc(child.id)}</td>
-        <td>${esc(child.name)}</td>
-        <td class="desc-cell" style="color:#aaa">—</td>
-        <td>${esc(child.icon || '—')}</td>
+        <td>${renderStatusBadge(child)}</td>
+        <td>${esc(child.name)}<div style="font-size:11px;color:#6b7280">${esc(child.id)} · ${esc(child.icon || '—')}</div></td>
+        <td>${child.videoCount}</td>
+        <td><strong>${child.rankingScore}</strong><div style="font-size:11px;color:#6b7280">人工 ${child.manualScore} · 数量 ${child.videoCountScore}</div></td>
         <td>${child.sortOrder ?? '—'}</td>
+        <td style="white-space:nowrap">
+          <label style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;cursor:pointer;font-size:12px">
+            <input type="checkbox" ${child.hiddenInApp ? 'checked' : ''} onchange="toggleCategoryFlag('${esc(child.id)}','hiddenInApp',this.checked)"> 不显示
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:12px">
+            <input type="checkbox" ${child.excludeFromRanking ? 'checked' : ''} onchange="toggleCategoryFlag('${esc(child.id)}','excludeFromRanking',this.checked)"> 不参评
+          </label>
+        </td>
+        <td class="desc-cell" style="color:#aaa">—</td>
         <td class="actions">
           <button class="btn btn-sm btn-primary" onclick="openCategoryModal('${esc(child.id)}')">编辑</button>
           <button class="btn btn-sm btn-danger" onclick="confirmDeleteCategory('${esc(child.id)}','${esc(child.name)}')">删除</button>
@@ -1684,8 +2370,16 @@ function openCategoryModal(editId, parentId) {
       <input id="f_catIcon" value="${c ? esc(c.icon || '') : 'figure.golf'}" placeholder="figure.golf">
     </div>
     <div class="form-group">
-      <label>排序（数字越小越靠前）</label>
-      <input id="f_catSort" type="number" value="${c ? (c.sortOrder ?? '') : ''}" placeholder="0">
+      <label>原排序（人工权重基准，数字越小权重越高）</label>
+      <input id="f_catSort" type="number" value="${c ? (c.sortOrder ?? '') : ''}" placeholder="1">
+    </div>
+    <div class="form-group" style="display:flex;gap:20px;padding-top:4px">
+      <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:500">
+        <input id="f_catHiddenInApp" type="checkbox" ${c && c.hiddenInApp ? 'checked' : ''}> 在 App 中不显示
+      </label>
+      <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:500">
+        <input id="f_catExcludeFromRanking" type="checkbox" ${c && c.excludeFromRanking ? 'checked' : ''}> 不参与横滑排名（仅弹窗可见）
+      </label>
     </div>
     <input type="hidden" id="f_catParentId" value="${esc(effectiveParentId)}">
   `, async () => {
@@ -1700,6 +2394,8 @@ function openCategoryModal(editId, parentId) {
       sortOrder: parseInt(document.getElementById('f_catSort').value) || 0,
       parentId: document.getElementById('f_catParentId').value,
       description: descEl ? descEl.value.trim() : '',
+      hiddenInApp: Boolean(document.getElementById('f_catHiddenInApp')?.checked),
+      excludeFromRanking: Boolean(document.getElementById('f_catExcludeFromRanking')?.checked),
     };
 
     try {
@@ -1811,9 +2507,16 @@ function showModal(title, bodyHtml, onConfirm) {
     const btn = document.getElementById('modalConfirmBtn');
     btn.disabled = true;
     btn.textContent = '提交中...';
-    await onConfirm();
-    btn.disabled = false;
-    btn.textContent = '确定';
+    try {
+      await onConfirm();
+    } catch (error) {
+      toast(error.message || '提交失败', 'error');
+    } finally {
+      if (btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = '确定';
+      }
+    }
   });
 }
 
@@ -1965,177 +2668,6 @@ function addSuggestedTag(tag) {
 }
 
 // ============================================================
-// 内容治理
-// ============================================================
-async function loadGovernance() {
-  renderGovernanceReviews();
-  await loadQualityCandidates();
-}
-
-function renderGovernanceReviews(items) {
-  const container = document.getElementById('governanceReviews');
-  if (!container) return;
-  const videos = items || allVideos.filter(v => v.qualityReview).slice(0, 30).map(v => ({
-    videoId: v.videoId,
-    title: v.title,
-    currentQualityStatus: v.qualityStatus || 'standard',
-    review: v.qualityReview,
-  }));
-  if (!videos.length) {
-    container.innerHTML = '<div class="empty-state">暂无 AI 建议，点击「评估当前列表」生成。</div>';
-    return;
-  }
-  container.innerHTML = videos.map(item => {
-    const v = allVideos.find(x => x.videoId === item.videoId) || item;
-    const r = item.review || {};
-    const cat = r.suggestedCategoryId ? allCategories.find(c => c.id === r.suggestedCategoryId) : null;
-    const tags = (r.suggestedTags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('');
-    return `<div class="candidate-row">
-      <div class="review-title">${esc(v.title || item.title || '')}</div>
-      <div class="review-meta">
-        <span>当前：${qualityPill(item.currentQualityStatus || v.qualityStatus || 'standard')}</span>
-        <span>建议：${qualityPill(r.qualityStatus || 'standard', r)}</span>
-        <span>质量分：${Number.isFinite(Number(r.qualityScore)) ? Math.round(Number(r.qualityScore)) : '-'} / 100</span>
-        <span>置信度：${Math.round((Number(r.confidence) || 0) * 100)}%</span>
-        <span>来源：${esc(r.source || '-')}</span>
-      </div>
-      <div style="font-size:13px;color:var(--text-secondary)">原因：${esc(r.reason || '-')}</div>
-      <div style="font-size:13px;margin-top:6px">建议分类：${cat ? esc(cat.name) : esc(r.suggestedCategoryId || '不调整')}　建议标签：${tags || '不调整'}</div>
-      <div class="review-actions">
-        <button class="btn btn-sm btn-primary" onclick="applyQualitySuggestion('${esc(item.videoId)}')">应用建议</button>
-        <button class="btn btn-sm" style="background:#f59e0b;color:#fff" onclick="setOneQuality('${esc(item.videoId)}','premium')">设优质</button>
-        <button class="btn btn-sm" style="background:#0ea5e9;color:#fff" onclick="setOneQuality('${esc(item.videoId)}','standard')">设普通</button>
-        <button class="btn btn-sm" style="background:#ef4444;color:#fff" onclick="setOneQuality('${esc(item.videoId)}','hidden')">设隐藏</button>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-async function reviewVisibleVideos() {
-  const btn = document.getElementById('reviewVisibleBtn');
-  btn.disabled = true;
-  btn.textContent = '评估中...';
-  try {
-    const data = await api('reviewVideoQualityBatch', { limit: 30, offset: 0, onlyNeedsReview: false });
-    toast(`已生成 ${data.reviewed || 0} 条建议`);
-    await loadVideos();
-    renderGovernanceReviews(data.results || []);
-  } catch (e) {
-    toast(e.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '评估当前列表';
-  }
-}
-
-async function applyQualitySuggestion(videoId) {
-  if (!confirm('应用该 AI 建议？\n\n会更新质量状态，并尽量应用建议标题、分类和标签。')) return;
-  try {
-    await api('applyVideoQualitySuggestion', { videoId });
-    toast('建议已应用');
-    await loadVideos();
-    renderGovernanceReviews();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function setOneQuality(videoId, qualityStatus) {
-  try {
-    await api('batchUpdateVideoQuality', { videoIds: [videoId], qualityStatus });
-    toast('质量已更新');
-    await loadVideos();
-    renderGovernanceReviews();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function loadQualityCandidates() {
-  const container = document.getElementById('qualityCandidates');
-  if (!container) return;
-  container.innerHTML = '<div class="empty-state">加载中...</div>';
-  try {
-    const data = await api('adminListQualityCandidates', { limit: 50 });
-    const items = data.candidates || [];
-    if (!items.length) {
-      container.innerHTML = '<div class="empty-state">暂无被自动拦截的视频。</div>';
-      return;
-    }
-    container.innerHTML = items.map(c => {
-      const r = c.qualityReview || {};
-      return `<div class="candidate-row">
-        <div class="review-title">${esc(c.title || c.awemeId)}</div>
-        <div class="review-meta">
-          <span>${esc(c.coachName || c.coachId || '未知教练')}</span>
-          <span>${qualityPill(r.qualityStatus || 'hidden', r)}</span>
-          <span>${esc(r.reason || '已拦截')}</span>
-        </div>
-        <div style="font-size:12px;color:var(--text-secondary)">awemeId：${esc(c.awemeId || '')}</div>
-      </div>`;
-    }).join('');
-  } catch (e) {
-    container.innerHTML = `<div class="empty-state" style="color:var(--danger)">加载失败：${esc(e.message)}</div>`;
-  }
-}
-
-// ============================================================
-// 费用监控
-// ============================================================
-function moneyText(metric) {
-  const amount = metric && metric.amount;
-  if (amount == null || Number.isNaN(Number(amount))) return '未返回';
-  return '¥' + Number(amount).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function bytesText(metric) {
-  const value = metric && metric.value;
-  if (value == null || Number.isNaN(Number(value))) return '未返回';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  let n = Number(value);
-  let i = 0;
-  while (Math.abs(n) >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n.toLocaleString('zh-CN', { maximumFractionDigits: i === 0 ? 0 : 2 })} ${units[i]}`;
-}
-
-function metricSub(metric, fallback) {
-  if (!metric || metric.amount == null && metric.value == null) return fallback || '腾讯云接口未返回该项数据';
-  return fallback || '';
-}
-
-async function loadBillingDashboard() {
-  const container = document.getElementById('billingContent');
-  const btn = document.getElementById('billingRefreshBtn');
-  container.innerHTML = '<div class="empty-state">加载中...</div>';
-  btn.disabled = true;
-  try {
-    const data = await api('getBillingDashboard');
-    const d = data.dashboard || data;
-    const warnings = Array.isArray(d.warnings) ? d.warnings : [];
-    const warningHtml = warnings.length
-      ? `<div class="billing-warnings">${warnings.map(w => `<div>${esc(w)}</div>`).join('')}</div>`
-      : '';
-    const updated = d.updatedAt ? new Date(d.updatedAt).toLocaleString('zh-CN') : '未知';
-    const cards = [
-      { label: '账户余额', value: moneyText(d.balance), sub: metricSub(d.balance, '来自 DescribeAccountBalance') },
-      { label: `${esc(d.month || '')} 总花费`, value: moneyText(d.totalCost), sub: metricSub(d.totalCost, '来自按产品汇总账单') },
-      { label: 'VOD 本月花费', value: moneyText(d.vodCost), sub: metricSub(d.vodCost, '产品名匹配云点播 / VOD') },
-      { label: 'VOD 存储 / 流量', value: `${bytesText(d.storage)} / ${bytesText(d.cdnUsage)}`, sub: '存储当前值 / 本月 CDN 流量' },
-    ];
-    container.innerHTML = `
-      <div class="billing-updated">数据更新时间：${esc(updated)}。账单数据可能有延迟，以腾讯云费用中心最终出账为准。</div>
-      ${warningHtml}
-      <div class="billing-grid">
-        ${cards.map(c => `<div class="billing-card"><div class="label">${c.label}</div><div class="value">${c.value}</div><div class="sub">${esc(c.sub)}</div></div>`).join('')}
-      </div>
-    `;
-  } catch (e) {
-    container.innerHTML = `<div class="empty-state" style="color:var(--danger)">加载失败：${esc(e.message)}</div>`;
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-// ============================================================
 // 数据健康监控
 // ============================================================
 async function loadHealthReport() {
@@ -2169,6 +2701,728 @@ async function loadHealthReport() {
 }
 
 // ============================================================
+// Coach Account Authorization
+// ============================================================
+const COACH_AUTH_STATUS = {
+  none: { label: '普通用户', className: 'neutral' },
+  pending: { label: '待认证', className: 'warn' },
+  approved: { label: '已认证教练', className: 'ok' },
+  suspended: { label: '已暂停', className: 'warn' },
+  revoked: { label: '已撤销', className: 'error' }
+};
+let coachManagementPage = 1;
+let coachManagementUsers = [];
+let coachManagementLoadSequence = 0;
+const coachManagementPageSize = 100;
+
+function coachAuthStatusMeta(status) {
+  return COACH_AUTH_STATUS[status] || COACH_AUTH_STATUS.none;
+}
+
+async function loadCoachManagement(page = coachManagementPage) {
+  const loadSequence = ++coachManagementLoadSequence;
+  const tbody = document.getElementById('coachAuthTableBody');
+  const btn = document.getElementById('coachAuthRefreshBtn');
+  const search = document.getElementById('coachAuthSearch')?.value.trim() || '';
+  const coachStatus = document.getElementById('coachAuthStatus')?.value || 'all';
+  coachManagementPage = Math.max(1, Number(page) || 1);
+  tbody.innerHTML = '<tr><td colspan="6" class="empty-state">正在读取用户...</td></tr>';
+  btn.disabled = true;
+
+  try {
+    const data = await analyticsApi('getCoachManagementUsers', {
+      page: coachManagementPage,
+      pageSize: coachManagementPageSize,
+      search,
+      coachStatus
+    }, 10000);
+    if (loadSequence !== coachManagementLoadSequence) return;
+    coachManagementUsers = data.users || [];
+    renderCoachManagement(data);
+  } catch (error) {
+    if (loadSequence !== coachManagementLoadSequence) return;
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state" style="color:var(--danger)">加载失败：${esc(error.message)}</td></tr>`;
+    document.getElementById('coachAuthPageInfo').textContent = '';
+    document.getElementById('coachAuthPagination').innerHTML = '';
+  } finally {
+    if (loadSequence === coachManagementLoadSequence) btn.disabled = false;
+  }
+}
+
+function renderCoachManagement(data = {}) {
+  const stats = data.stats || {};
+  const summaryItems = [
+    ['全部用户', stats.all || 0, '当前 users 用户总表'],
+    ['已认证教练', stats.approved || 0, '可进入教练端'],
+    ['待认证', stats.pending || 0, '预留申请流程'],
+    ['已暂停 / 撤销', (stats.suspended || 0) + (stats.revoked || 0), '当前不可进入']
+  ];
+  document.getElementById('coachAuthSummary').innerHTML = summaryItems.map(([label, value, sub]) => `
+    <div class="analytics-card">
+      <div class="label">${esc(label)}</div>
+      <div class="value">${value}</div>
+      <div class="sub">${esc(sub)}</div>
+    </div>
+  `).join('');
+
+  const tbody = document.getElementById('coachAuthTableBody');
+  if (!coachManagementUsers.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">没有符合条件的用户</td></tr>';
+  } else {
+    tbody.innerHTML = coachManagementUsers.map(user => {
+      const status = coachAuthStatusMeta(user.coachAuthorizationStatus);
+      const displayName = user.nickname || user.username || '未设置名称';
+      return `<tr>
+        <td>
+          <div style="display:flex;align-items:center;gap:10px">
+            ${renderUserAvatar(user.avatar)}
+            <div><div class="coach-user-name">${esc(displayName)}</div><div class="coach-user-sub">${esc(user.nickname && user.username ? `用户名：${user.username}` : 'App 用户')}</div></div>
+          </div>
+        </td>
+        <td><div>${esc(user.username || '—')}</div><code class="mono-small">${esc(user.userId || '—')}</code></td>
+        <td class="coach-contact"><div>手机：${esc(user.phone || '—')}</div><div>邮箱：${esc(user.email || '—')}</div></td>
+        <td><div>${esc(user.registerMethod || '—')} · ${formatAnalyticsTime(user.createdAt)}</div><div class="coach-user-sub">最后登录：${formatAnalyticsTime(user.lastLoginAt)}</div></td>
+        <td><span class="status-pill ${status.className}">${status.label}</span><div class="coach-action-note">${user.coachAuthorizationUpdatedAt ? `更新于 ${formatAnalyticsTime(user.coachAuthorizationUpdatedAt)}` : '尚未人工调整'}</div></td>
+        <td><div class="actions">${renderCoachAuthorizationActions(user)}</div></td>
+      </tr>`;
+    }).join('');
+  }
+
+  const page = Number(data.page) || coachManagementPage;
+  const pageSize = Number(data.pageSize) || coachManagementPageSize;
+  const total = Number(data.total) || 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  coachManagementPage = page;
+  document.getElementById('coachAuthPageInfo').textContent = `第 ${page} / ${totalPages} 页，共 ${total} 人`;
+  document.getElementById('coachAuthPagination').innerHTML = `
+    <button class="btn btn-sm" onclick="loadCoachManagement(${Math.max(1, page - 1)})" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+    <button class="btn btn-sm" onclick="loadCoachManagement(${Math.min(totalPages, page + 1)})" ${page >= totalPages ? 'disabled' : ''}>下一页</button>
+  `;
+}
+
+function renderCoachAuthorizationActions(user = {}) {
+  const userId = esc(user.userId || '');
+  const button = (label, status, className) => `<button class="btn btn-sm ${className}" data-coach-action data-user-id="${userId}" onclick="changeCoachAuthorization(this,'${status}')">${label}</button>`;
+  switch (user.coachAuthorizationStatus) {
+    case 'approved':
+      return button('暂停', 'suspended', 'btn-coach-pause') + button('撤销', 'revoked', 'btn-coach-revoke');
+    case 'suspended':
+      return button('恢复认证', 'approved', 'btn-coach-approve') + button('撤销', 'revoked', 'btn-coach-revoke');
+    case 'pending':
+      return button('通过认证', 'approved', 'btn-coach-approve') + button('不通过', 'revoked', 'btn-coach-revoke');
+    case 'revoked':
+      return button('重新认证', 'approved', 'btn-coach-approve');
+    default:
+      return button('设为教练', 'approved', 'btn-coach-approve');
+  }
+}
+
+async function changeCoachAuthorization(button, newStatus) {
+  const userId = button?.dataset?.userId || '';
+  const user = coachManagementUsers.find(item => item.userId === userId);
+  if (!user) return toast('未找到该用户，请刷新后重试', 'error');
+  const currentStatus = coachAuthStatusMeta(user.coachAuthorizationStatus).label;
+  const targetStatus = coachAuthStatusMeta(newStatus).label;
+  const displayName = user.nickname || user.username || user.phone || user.userId;
+  const effect = newStatus === 'approved'
+    ? '该账号下次登录即可选择教练端。'
+    : '该账号下次登录或刷新资料后将不能进入教练端。';
+  if (!confirm(`确认将“${displayName}”从「${currentStatus}」调整为「${targetStatus}」？\n\n${effect}`)) return;
+
+  const actionButtons = document.querySelectorAll('[data-coach-action]');
+  actionButtons.forEach(item => item.disabled = true);
+  try {
+    const result = await analyticsApi('setCoachAuthorizationStatus', {
+      userId,
+      coachAuthorizationStatus: newStatus
+    }, 15000);
+    toast(result.unchanged ? '身份状态没有变化' : `已更新为：${targetStatus}`);
+    await loadCoachManagement(coachManagementPage);
+  } catch (error) {
+    toast(error.message || '身份更新失败', 'error');
+    actionButtons.forEach(item => item.disabled = false);
+  }
+}
+
+function clearCoachManagementFilters() {
+  document.getElementById('coachAuthSearch').value = '';
+  document.getElementById('coachAuthStatus').value = 'all';
+  loadCoachManagement(1);
+}
+
+// ============================================================
+// User Analytics
+// ============================================================
+const ANALYTICS_EVENT_LABELS = {
+  first_open: '首次打开',
+  app_open: 'App 打开',
+  session_start: '会话开始',
+  session_end: '会话结束',
+  auth_completed: '登录/注册完成',
+  user_registered: '服务端注册',
+  login_success: '服务端登录',
+  purchase_success: '付费成功',
+  purchase_failed: '付费失败',
+  purchase_cancelled: '付费取消',
+  plaza_opened: '打开广场',
+  video_memo_created: '创建视频 Memo',
+  golfcam_export_completed: '导出 GolfCam',
+  ai_message_sent: '发送 AI 消息',
+  account_deleted: '删除账号',
+  feedback_submitted: '提交反馈',
+  health_check_result: '健康检查'
+};
+let analyticsUserPage = 1;
+let analyticsUserSearch = '';
+const analyticsUserPageSize = 20;
+let analyticsLoadSequence = 0;
+
+function analyticsDaysValue() {
+  return Number(document.getElementById('analyticsDays')?.value || 30);
+}
+
+async function loadAnalyticsDashboard() {
+  const loadSequence = ++analyticsLoadSequence;
+  const container = document.getElementById('analyticsContent');
+  const notice = document.getElementById('analyticsNotice');
+  const btn = document.getElementById('analyticsRefreshBtn');
+  const days = analyticsDaysValue();
+  container.innerHTML = '<div class="empty-state">加载中...</div>';
+  notice.style.display = 'none';
+  btn.disabled = true;
+
+  try {
+    const dashboard = await analyticsApi('getUserTrackingDashboard', {
+      days,
+      page: analyticsUserPage,
+      pageSize: analyticsUserPageSize,
+      search: analyticsUserSearch
+    }, 8000);
+    if (loadSequence !== analyticsLoadSequence) return;
+
+    const notices = [];
+    if (!dashboard.notificationEnabled) notices.push('企业微信通知未启用：云函数环境变量 <code>WECOM_WEBHOOK_URL</code> 尚未配置。');
+    if (!dashboard.emailEnabled) notices.push('邮件通知未启用：SMTP 环境变量尚未完整配置。');
+    if (notices.length) {
+      notice.style.display = 'block';
+      notice.innerHTML = notices.join('<br>');
+    }
+
+    container.innerHTML = [
+      renderAnalyticsCards(dashboard.overview),
+      renderRegisteredUsers(dashboard.todayRegistrations, dashboard.sevenDayRegistrations),
+      renderUserHabits(dashboard.userHabits),
+      renderUserList(dashboard.users),
+      renderNotificationStatus(dashboard.notificationStatus),
+      renderHealthReports(dashboard.healthReports),
+      renderAnalyticsFunnel(dashboard.funnelSteps || []),
+      renderAnalyticsSeries(dashboard.series),
+      renderRecentEvents(dashboard.recentEvents || [])
+    ].join('');
+  } catch (e) {
+    if (loadSequence !== analyticsLoadSequence) return;
+    container.innerHTML = `<div class="empty-state" style="color:var(--danger)">加载失败：${esc(e.message)}</div>`;
+  } finally {
+    if (loadSequence === analyticsLoadSequence) btn.disabled = false;
+  }
+}
+
+function renderAnalyticsCards(overview) {
+  const today = overview?.today || {};
+  const last7 = overview?.last7 || {};
+  const items = [
+    ['首次打开', today.firstOpen, `近 7 天 ${last7.firstOpen || 0}`],
+    ['活跃设备', today.activeDevices, `近 7 天 ${last7.activeDevices || 0}`],
+    ['注册用户', today.registeredUsers, `近 7 天 ${last7.registeredUsers || 0}`],
+    ['登录用户', today.loginUsers, `近 7 天 ${last7.loginUsers || 0}`],
+    ['提交反馈', today.feedbackSubmitted, `近 7 天 ${last7.feedbackSubmitted || 0}`],
+    ['删除账号', today.accountDeleted, `近 7 天 ${last7.accountDeleted || 0}`],
+    ['健康失败', today.healthCheckFailures, `近 7 天 ${last7.healthCheckFailures || 0}`]
+  ];
+  return `<div class="analytics-grid">${items.map(([label, value, prev]) => `
+    <div class="analytics-card">
+      <div class="label">${label}</div>
+      <div class="value">${value || 0}</div>
+      <div class="sub">${esc(prev || '')}</div>
+    </div>
+  `).join('')}</div>`;
+}
+
+function renderRegisteredUsers(todayRows = {}, sevenRows = {}) {
+  return `<div class="analytics-two-col">
+    ${renderUserTableSection('今日真实注册用户', todayRows.users || [], `共 ${todayRows.total || 0} 人`)}
+    ${renderUserTableSection('近 7 天真实注册用户', sevenRows.users || [], `共 ${sevenRows.total || 0} 人`)}
+  </div>`;
+}
+
+function renderUserTableSection(title, users, hint) {
+  return `<div class="analytics-section">
+    <h3>${esc(title)} <span class="hint">${esc(hint || '')}</span></h3>
+    ${renderUsersTable(users, true)}
+  </div>`;
+}
+
+function renderUsersTable(users = [], compact = false) {
+  if (!users.length) return '<div class="empty-state">暂无用户</div>';
+  return `<div class="table-wrap"><table>
+    <thead><tr>
+      <th>头像</th><th>用户ID</th><th>用户名</th><th>昵称</th><th>手机</th><th>邮箱</th><th>方式</th><th>状态</th><th>注册时间</th><th>最后登录</th>
+    </tr></thead>
+    <tbody>${users.map(user => `
+      <tr>
+        <td>${renderUserAvatar(user.avatar)}</td>
+        <td><code class="mono-small">${esc(user.userId || '-')}</code></td>
+        <td>${esc(user.username || '-')}</td>
+        <td>${esc(user.nickname || '-')}</td>
+        <td>${esc(user.phone || '-')}</td>
+        <td>${esc(user.email || '-')}</td>
+        <td>${esc(user.registerMethod || '-')}</td>
+        <td>${esc(user.status || '-')}</td>
+        <td>${formatAnalyticsTime(user.createdAt)}</td>
+        <td>${formatAnalyticsTime(user.lastLoginAt)}</td>
+      </tr>
+    `).join('')}</tbody>
+  </table></div>`;
+}
+
+function renderUserAvatar(avatar) {
+  if (!avatar) return '<span class="user-avatar-empty">无</span>';
+  if (!/^https?:\/\//i.test(avatar) && !/^data:image\//i.test(avatar)) {
+    return `<span class="user-avatar-token" title="${esc(avatar)}">${String(avatar).startsWith('Avatar_') ? '内置' : '非URL'}</span>`;
+  }
+  const url = esc(avatar);
+  return `<a href="${url}" target="_blank" rel="noopener"><img class="user-avatar-thumb" src="${url}" alt="用户头像" loading="lazy" onerror="this.replaceWith(document.createTextNode('失效'))"></a>`;
+}
+
+function renderUserHabits(rows = []) {
+  return `<div class="analytics-section">
+    <h3>今日用户停留与习惯 <span class="hint">按 session_end.durationSec 汇总，未知用户会保留匿名 hash</span></h3>
+    ${rows.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>用户</th><th>用户ID / Hash</th><th>停留</th><th>会话</th><th>事件</th><th>最后活跃</th><th>习惯摘要</th></tr></thead>
+      <tbody>${rows.map(row => `
+        <tr>
+          <td>${esc(row.nickname || row.username || row.phone || row.email || '未知用户')}</td>
+          <td><code class="mono-small">${esc(row.userId || row.userHash || '-')}</code></td>
+          <td>${row.totalDurationMin || 0} 分钟</td>
+          <td>${row.sessions || 0}</td>
+          <td>${row.events || 0}</td>
+          <td>${formatAnalyticsTime(row.lastActiveAt)}</td>
+          <td>${esc(row.habitSummary || '-')}</td>
+        </tr>
+      `).join('')}</tbody>
+    </table></div>` : '<div class="empty-state">今日暂无可汇总的登录用户行为</div>'}
+  </div>`;
+}
+
+function renderUserList(usersPage = {}) {
+  const page = usersPage.page || analyticsUserPage;
+  const pageSize = usersPage.pageSize || analyticsUserPageSize;
+  const total = usersPage.total || 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  return `<div class="analytics-section">
+    <h3>所有用户列表 <span class="hint">CloudBase users 用户总表，完整展示</span></h3>
+    <div class="analytics-actions">
+      <input id="analyticsUserSearch" value="${esc(analyticsUserSearch)}" placeholder="搜索 userId / 用户名 / 昵称 / 手机 / 邮箱" onkeydown="if(event.key==='Enter')loadAnalyticsUsers(1)">
+      <button class="btn btn-primary btn-sm" onclick="loadAnalyticsUsers(1)">搜索</button>
+      <button class="btn btn-sm" onclick="clearAnalyticsUserSearch()">清空</button>
+      <a class="cloudbase-shortcut" href="https://console.cloud.tencent.com/tcb/db/index?rid=4&envId=mygolfswingapp-9g2izywqa8ac3f5b" target="_blank" rel="noopener">打开腾讯云 users 总表</a>
+      <span class="form-hint">第 ${page} / ${totalPages} 页，共 ${total} 人</span>
+    </div>
+    ${renderUsersTable(usersPage.users || [])}
+    <div class="analytics-actions" style="justify-content:flex-end;margin-top:12px">
+      <button class="btn btn-sm" onclick="loadAnalyticsUsers(${Math.max(1, page - 1)})" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+      <button class="btn btn-sm" onclick="loadAnalyticsUsers(${Math.min(totalPages, page + 1)})" ${page >= totalPages ? 'disabled' : ''}>下一页</button>
+    </div>
+  </div>`;
+}
+
+function renderNotificationStatus(status = {}) {
+  const wecom = status.wecom || { enabled: false, missing: ['WECOM_WEBHOOK_URL'] };
+  const email = status.email || { enabled: false, missing: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'REPORT_EMAIL_TO'] };
+  const renderMissing = (missing = [], optionalMissing = []) => {
+    const required = missing.length ? `缺少：${missing.map(name => `<code>${esc(name)}</code>`).join(' / ')}` : '必填项已配置';
+    const optional = optionalMissing.length ? `<br>可选：${optionalMissing.map(name => `<code>${esc(name)}</code>`).join(' / ')}` : '';
+    return required + optional;
+  };
+  return `<div class="analytics-section">
+    <h3>通知通道状态 <span class="hint">日报与失败报警共用</span></h3>
+    <div class="analytics-actions">
+      <a class="cloudbase-shortcut" href="https://console.cloud.tencent.com/tcb/scf/index?rid=4&envId=mygolfswingapp-9g2izywqa8ac3f5b" target="_blank" rel="noopener">打开 CloudBase 函数配置</a>
+    </div>
+    <div class="notification-status-grid">
+      <div class="notification-status-card">
+        <div class="title">企业微信 <span class="status-pill ${wecom.enabled ? 'ok' : 'warn'}">${wecom.enabled ? '已配置' : '未配置'}</span></div>
+        <div class="detail">${renderMissing(wecom.missing || [])}</div>
+      </div>
+      <div class="notification-status-card">
+        <div class="title">邮件 SMTP <span class="status-pill ${email.enabled ? 'ok' : 'warn'}">${email.enabled ? '已配置' : '未配置'}</span></div>
+        <div class="detail">${renderMissing(email.missing || [], email.optionalMissing || [])}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderHealthReports(reports = []) {
+  const latest = reports[0];
+  const statusClass = latest ? (latest.success ? 'ok' : 'error') : 'warn';
+  const statusText = latest ? (latest.success ? '最近通过' : '最近失败') : '未执行';
+  return `<div class="analytics-section">
+    <h3>重点功能健康检查 <span class="status-pill ${statusClass}">${statusText}</span></h3>
+    ${reports.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>时间</th><th>状态</th><th>耗时</th><th>失败</th><th>步骤</th></tr></thead>
+      <tbody>${reports.map(report => `
+        <tr>
+          <td>${formatAnalyticsTime(report.startedAt)}</td>
+          <td><span class="status-pill ${report.success ? 'ok' : 'error'}">${report.success ? '通过' : '失败'}</span></td>
+          <td>${report.durationMs || 0}ms</td>
+          <td>${esc((report.failures || []).join('；') || '-')}</td>
+          <td>${esc((report.steps || []).map(step => `${step.success ? 'OK' : 'FAIL'} ${step.name}`).join(' / '))}</td>
+        </tr>
+      `).join('')}</tbody>
+    </table></div>` : '<div class="empty-state">暂无健康检查报告</div>'}
+  </div>`;
+}
+
+function loadAnalyticsUsers(page) {
+  analyticsUserPage = page || 1;
+  analyticsUserSearch = document.getElementById('analyticsUserSearch')?.value.trim() || '';
+  loadAnalyticsDashboard();
+}
+
+function clearAnalyticsUserSearch() {
+  analyticsUserPage = 1;
+  analyticsUserSearch = '';
+  loadAnalyticsDashboard();
+}
+
+function renderAnalyticsFunnel(steps = []) {
+  if (!steps.length) return '<div class="analytics-section"><h3>匿名行为漏斗</h3><div class="empty-state">暂无漏斗数据</div></div>';
+  return `<div class="analytics-section">
+    <h3>匿名行为漏斗 <span class="hint">基于 analytics_events，不是用户总表</span></h3>
+    ${steps.map(step => `
+      <div class="funnel-row">
+        <div>${esc(step.label)}</div>
+        <strong>${step.count || 0}</strong>
+        <div class="funnel-bar"><div class="funnel-fill" style="width:${Math.min(step.rate || 0, 100)}%"></div></div>
+        <div>${step.rate || 0}%</div>
+      </div>
+    `).join('')}
+  </div>`;
+}
+
+function renderAnalyticsSeries(days = []) {
+  if (!days.length) return '<div class="analytics-section"><h3>匿名事件趋势</h3><div class="empty-state">暂无趋势数据</div></div>';
+  return `<div class="analytics-section">
+    <h3>匿名事件趋势</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>首次打开</th><th>活跃设备</th><th>注册</th><th>登录</th><th>反馈</th><th>删号</th><th>健康失败</th></tr></thead>
+        <tbody>${days.map(day => `
+          <tr>
+            <td>${esc(day.day)}</td>
+            <td>${day.firstOpen || 0}</td>
+            <td>${day.activeDevices || 0}</td>
+            <td>${day.registeredUsers || 0}</td>
+            <td>${day.loginUsers || 0}</td>
+            <td>${day.feedbackSubmitted || 0}</td>
+            <td>${day.accountDeleted || 0}</td>
+            <td>${day.healthCheckFailures || 0}</td>
+          </tr>
+        `).join('')}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function renderRecentEvents(events = []) {
+  if (!events.length) return '<div class="analytics-section"><h3>最近匿名事件</h3><div class="empty-state">暂无事件</div></div>';
+  return `<div class="analytics-section">
+    <h3>最近匿名事件</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>时间</th><th>事件</th><th>匿名设备</th><th>匿名用户</th><th>版本</th><th>平台</th><th>关键属性</th></tr></thead>
+        <tbody>${events.map(event => `
+          <tr>
+            <td>${formatAnalyticsTime(event.serverTime)}</td>
+            <td>${esc(ANALYTICS_EVENT_LABELS[event.eventName] || event.eventName)}</td>
+            <td><code>${esc(event.device || '-')}</code></td>
+            <td><code>${esc(event.user || '-')}</code></td>
+            <td>${esc(event.appVersion || '-')}</td>
+            <td>${esc(event.platform || '-')}</td>
+            <td><code>${esc(JSON.stringify(event.properties || {}))}</code></td>
+          </tr>
+        `).join('')}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function formatAnalyticsTime(value) {
+  if (!value) return '-';
+  const raw = value.$date || value;
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return esc(String(value));
+  return date.toLocaleString('zh-CN', { hour12: false });
+}
+
+function summarizeNotificationResult(notifications = {}) {
+  const labels = { wecom: '企业微信', email: '邮件' };
+  const parts = Object.entries(notifications).map(([key, value]) => {
+    const label = labels[key] || key;
+    if (!value) return `${label}无返回`;
+    if (value.skipped) return `${label}${value.reason ? `：${value.reason}` : '未配置'}`;
+    if (value.errcode === 0 || value.messageId || value.success === true) return `${label}已送达`;
+    return `${label}${value.error ? `：${value.error}` : '发送失败'}`;
+  });
+  return parts.join('；') || '没有可用通知通道';
+}
+
+async function sendAnalyticsDigest() {
+  const btn = document.getElementById('analyticsDigestBtn');
+  btn.disabled = true;
+  btn.textContent = '发送中...';
+  try {
+    const result = await analyticsApi('sendDailyDigest', { force: true }, 120000);
+    if (result.skipped) {
+      toast(result.reason || '通知未发送', 'error');
+    } else if (result.deliverySucceeded === false) {
+      toast(`日报已生成但未送达：${summarizeNotificationResult(result.notifications)}`, 'error');
+    } else {
+      toast('日报已发送');
+    }
+    loadAnalyticsDashboard();
+  } catch (e) {
+    toast(`发送失败：${e.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '发送今日日报';
+  }
+}
+
+async function testAnalyticsNotifications() {
+  const btn = document.getElementById('analyticsNotifyTestBtn');
+  btn.disabled = true;
+  btn.textContent = '测试中...';
+  try {
+    const result = await analyticsApi('testNotifications', {}, 30000);
+    if (result.deliverySucceeded) {
+      toast(`测试通知已送达：${summarizeNotificationResult(result.notifications)}`);
+    } else {
+      toast(`测试通知未送达：${summarizeNotificationResult(result.notifications)}`, 'error');
+    }
+    loadAnalyticsDashboard();
+  } catch (e) {
+    toast(`测试失败：${e.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '测试通知';
+  }
+}
+
+async function runAnalyticsHealthCheck() {
+  const btn = document.getElementById('analyticsHealthBtn');
+  btn.disabled = true;
+  btn.textContent = '检查中...';
+  try {
+    const result = await analyticsApi('runHealthCheck', { notifyOnSuccess: false }, 120000);
+    toast(result.report?.success ? '重点功能检查通过' : '重点功能检查失败', result.report?.success ? 'success' : 'error');
+    loadAnalyticsDashboard();
+  } catch (e) {
+    toast(`检查失败：${e.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '重点功能检查';
+  }
+}
+
+// ============================================================
+// App Update Policy
+// ============================================================
+let loadedAppUpdatePolicy = null;
+
+function compareAppVersions(left, right) {
+  const a = String(left || '').split('.').map(part => parseInt(part, 10) || 0);
+  const b = String(right || '').split('.').map(part => parseInt(part, 10) || 0);
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const delta = (a[index] || 0) - (b[index] || 0);
+    if (delta !== 0) return delta < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+function toDateTimeLocal(isoValue) {
+  if (!isoValue) return '';
+  const date = new Date(isoValue);
+  if (Number.isNaN(date.getTime())) return '';
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+function readAppUpdatePolicyForm() {
+  const forceValue = document.getElementById('updateForceAfter').value;
+  return {
+    enabled: document.getElementById('updateEnabled').checked,
+    latestVersion: document.getElementById('updateLatestVersion').value.trim(),
+    minimumSupportedVersion: document.getElementById('updateMinimumVersion').value.trim(),
+    title: document.getElementById('updateTitle').value.trim(),
+    message: document.getElementById('updateMessage').value.trim(),
+    releaseNotes: document.getElementById('updateReleaseNotes').value.trim(),
+    storeURL: document.getElementById('updateStoreURL').value.trim(),
+    remindIntervalHours: parseInt(document.getElementById('updateReminderHours').value, 10),
+    rolloutPercentage: parseInt(document.getElementById('updateRollout').value, 10),
+    forceAfter: forceValue ? new Date(forceValue).toISOString() : '',
+    allowLocalAccess: document.getElementById('updateAllowLocal').checked,
+  };
+}
+
+function fillAppUpdatePolicyForm(policy) {
+  document.getElementById('updateEnabled').checked = Boolean(policy.enabled);
+  document.getElementById('updateLatestVersion').value = policy.latestVersion || '';
+  document.getElementById('updateMinimumVersion').value = policy.minimumSupportedVersion || '';
+  document.getElementById('updateTitle').value = policy.title || '';
+  document.getElementById('updateMessage').value = policy.message || '';
+  document.getElementById('updateReleaseNotes').value = policy.releaseNotes || '';
+  document.getElementById('updateStoreURL').value = policy.storeURL || '';
+  document.getElementById('updateReminderHours').value = policy.remindIntervalHours || 24;
+  document.getElementById('updateRollout').value = policy.rolloutPercentage ?? 100;
+  document.getElementById('updateForceAfter').value = toDateTimeLocal(policy.forceAfter);
+  document.getElementById('updateAllowLocal').checked = policy.allowLocalAccess !== false;
+}
+
+async function loadAppUpdatePolicy() {
+  const button = document.getElementById('updatePolicyRefreshBtn');
+  button.disabled = true;
+  try {
+    const result = await api('getAppUpdatePolicy', {});
+    loadedAppUpdatePolicy = result.policy || {};
+    fillAppUpdatePolicyForm(loadedAppUpdatePolicy);
+    const stateClass = loadedAppUpdatePolicy.enabled ? 'ok' : 'warn';
+    const stateText = loadedAppUpdatePolicy.enabled ? '提醒已启用' : '提醒已停用';
+    const updated = loadedAppUpdatePolicy.lastUpdated
+      ? new Date(loadedAppUpdatePolicy.lastUpdated).toLocaleString('zh-CN')
+      : '暂无记录';
+    document.getElementById('updatePolicyStatus').innerHTML =
+      `<span class="status-pill ${stateClass}">${stateText}</span>` +
+      `<span class="form-hint">最新 ${esc(loadedAppUpdatePolicy.latestVersion)} · 最低支持 ${esc(loadedAppUpdatePolicy.minimumSupportedVersion)} · 更新于 ${esc(updated)}</span>`;
+    renderAppUpdatePreview();
+  } catch (error) {
+    document.getElementById('updatePolicyStatus').innerHTML = '<span class="status-pill error">读取失败</span>';
+    toast('版本策略读取失败：' + error.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderAppUpdatePreview() {
+  const target = document.getElementById('updatePreviewResult');
+  if (!target) return;
+  let policy;
+  try {
+    policy = readAppUpdatePolicyForm();
+  } catch {
+    target.innerHTML = '<div class="update-policy-note">请检查时间格式。</div>';
+    return;
+  }
+  const current = document.getElementById('updatePreviewVersion').value.trim();
+  const validVersion = /^\d+(?:\.\d+){0,3}$/;
+  if (!validVersion.test(current) || !validVersion.test(policy.latestVersion) || !validVersion.test(policy.minimumSupportedVersion)) {
+    target.innerHTML = '<div class="update-policy-note">请输入有效版本号，例如 2.6.1。</div>';
+    return;
+  }
+
+  let mode = 'none';
+  const forceReached = policy.forceAfter && new Date() >= new Date(policy.forceAfter);
+  if (policy.enabled && compareAppVersions(current, policy.latestVersion) < 0) {
+    mode = compareAppVersions(current, policy.minimumSupportedVersion) < 0 || forceReached ? 'required' : 'recommended';
+  }
+  if (mode === 'none') {
+    target.innerHTML = `<div class="update-preview-phone"><div style="text-align:center;margin-top:120px;color:var(--text-secondary)"><div style="font-size:34px;margin-bottom:8px">✅</div><strong>不会显示提示</strong><div class="form-hint">版本 ${esc(current)} 已是最新，或提醒功能未启用。</div></div></div>`;
+    return;
+  }
+
+  const required = mode === 'required';
+  const secondary = required
+    ? (policy.allowLocalAccess ? '暂时只查看本地内容' : '需更新后继续使用')
+    : '稍后提醒我';
+  const rolloutHint = !required && policy.rolloutPercentage < 100
+    ? `<div class="form-hint" style="margin-top:12px">将稳定选中 ${policy.rolloutPercentage}% 的用户显示。</div>`
+    : '';
+  target.innerHTML = `
+    <div class="update-preview-phone">
+      <div style="font-size:12px;color:var(--text-secondary);text-align:center">${required ? '强提醒' : '推荐更新'} · 用户版本 ${esc(current)}</div>
+      <div class="update-preview-dialog">
+        <div class="update-preview-icon">${required ? '🛡️' : '🏌️'}</div>
+        <div style="font-size:19px;font-weight:700">${esc(policy.title || '发现新版本')}</div>
+        <div class="status-pill ok" style="margin:8px auto">v${esc(policy.latestVersion)}</div>
+        <div style="font-size:13px;color:var(--text-secondary);margin-top:8px">${esc(policy.message)}</div>
+        <div style="font-size:12px;text-align:left;background:#f4ecda;border-radius:10px;padding:10px;margin-top:12px">${esc(policy.releaseNotes)}</div>
+        <div class="update-preview-button">前往 App Store 更新</div>
+        <div style="font-size:12px;color:var(--text-secondary);margin-top:10px">${esc(secondary)}</div>
+      </div>
+      ${rolloutHint}
+    </div>`;
+}
+
+async function saveAppUpdatePolicy() {
+  const button = document.getElementById('updatePolicySaveBtn');
+  let policy;
+  try {
+    policy = readAppUpdatePolicyForm();
+  } catch {
+    toast('强制升级时间格式无效', 'error');
+    return;
+  }
+  const validVersion = /^\d+(?:\.\d+){0,3}$/;
+  if (!validVersion.test(policy.latestVersion) || !validVersion.test(policy.minimumSupportedVersion)) {
+    toast('版本号格式应为 2.6 或 2.6.1', 'error');
+    return;
+  }
+  if (compareAppVersions(policy.minimumSupportedVersion, policy.latestVersion) > 0) {
+    toast('最低支持版本不能高于最新版本', 'error');
+    return;
+  }
+  if (!policy.title || !policy.message || !policy.storeURL) {
+    toast('请完整填写标题、文案和 App Store 地址', 'error');
+    return;
+  }
+  if (!Number.isFinite(policy.remindIntervalHours) || policy.remindIntervalHours < 1 || policy.remindIntervalHours > 720 ||
+      !Number.isFinite(policy.rolloutPercentage) || policy.rolloutPercentage < 0 || policy.rolloutPercentage > 100) {
+    toast('请检查提醒间隔和分批比例', 'error');
+    return;
+  }
+  try {
+    const parsedURL = new URL(policy.storeURL);
+    if (!['https:', 'itms-apps:'].includes(parsedURL.protocol)) throw new Error();
+  } catch {
+    toast('App Store 地址必须是有效的 HTTPS 或 itms-apps 地址', 'error');
+    return;
+  }
+
+  const raisedMinimum = loadedAppUpdatePolicy &&
+    compareAppVersions(policy.minimumSupportedVersion, loadedAppUpdatePolicy.minimumSupportedVersion || '0') > 0;
+  if ((raisedMinimum || policy.forceAfter) && !confirm('此配置可能使部分旧版本进入强提醒。\n\n请确认新版本已在 App Store 可下载，并且强提醒确有必要。')) {
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = '发布中...';
+  try {
+    const result = await api('setAppUpdatePolicy', { policy });
+    loadedAppUpdatePolicy = result.policy;
+    fillAppUpdatePolicyForm(result.policy);
+    renderAppUpdatePreview();
+    toast('版本更新策略已发布');
+    await loadAppUpdatePolicy();
+  } catch (error) {
+    toast('发布失败：' + error.message, 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = '保存并发布策略';
+  }
+}
+
+// ============================================================
 // Util
 // ============================================================
 function esc(str) {
@@ -2177,180 +3431,25 @@ function esc(str) {
 }
 
 // ============================================================
-// Daemon Control
-// ============================================================
-const STATUS_LABELS = {
-  idle: '空闲 — 等待新视频',
-  sleeping: '休息中',
-  working: '工作中',
-  selecting: '选择视频中',
-  processing: '处理视频中',
-  backoff: '错误回退中',
-  stopped: '已停止',
-  starting: '启动中',
-};
-let _daemonPollTimer = null;
-
+// Daily automation uses the same owner session as the workbench.
+function renderAutomationChannels() {
+  const target = document.getElementById('daily-channels-admin');
+  const partners = allCoaches.filter(coach => coach.externalLinks?.some(link => link.platform === 'youtube' && link.url));
+  target.innerHTML = partners.length ? partners.map(coach =>
+    '<div class="daily-channel"><span>' + esc(coach.name || coach.id) + '</span>' +
+    '<button class="btn btn-sm" type="button" data-cs="youtube-channel" data-id="' + esc(coach.id) + '">采集设置与任务</button></div>'
+  ).join('') : '<p class="form-hint">在教练资料中绑定想要跟踪的 YouTube 频道后，可在这里选择扫描普通视频或 Shorts。</p>';
+}
 function onDaemonTabEnter() {
-  refreshDaemonStatus();
-  loadAutoFillConfigForm();
-}
-
-async function loadAutoFillConfigForm() {
-  try {
-    const r = await api('getAutoFillConfig', {});
-    if (r.config) {
-      const elH = document.getElementById('autoFillIntervalHours');
-      const elV = document.getElementById('autoFillVideosPerRound');
-      if (elH) elH.value = r.config.publishIntervalHours;
-      if (elV) elV.value = r.config.videosPerRound;
-    }
-  } catch (e) {
-    console.warn('loadAutoFillConfigForm', e);
-  }
-}
-
-async function saveAutoFillConfig(applyDaemon) {
-  const publishIntervalHours = parseInt(document.getElementById('autoFillIntervalHours').value, 10);
-  const videosPerRound = parseInt(document.getElementById('autoFillVideosPerRound').value, 10);
-  if (!Number.isFinite(publishIntervalHours) || publishIntervalHours < 1 || publishIntervalHours > 168) {
-    toast('发布间隔须为 1–168 的整数', 'error');
-    return;
-  }
-  if (!Number.isFinite(videosPerRound) || videosPerRound < 1 || videosPerRound > 20) {
-    toast('每轮条数须为 1–20 的整数', 'error');
-    return;
-  }
-  try {
-    await api('setAutoFillConfig', { publishIntervalHours, videosPerRound });
-    toast('云端配置已保存');
-    if (applyDaemon) {
-      const base = _getDaemonUrl();
-      try {
-        const res = await fetch(base + '/api/daemon/reload-config', { method: 'POST' });
-        const d = await res.json().catch(() => ({}));
-        if (res.ok && d.success) {
-          toast(d.message || 'Daemon 已热加载');
-        } else {
-          toast('云端已保存；Daemon 热加载失败（请检查 API 地址或进程是否在跑）', 'error');
-        }
-      } catch (err) {
-        toast('云端已保存；Daemon 热加载失败: ' + err.message, 'error');
-      }
-      setTimeout(refreshDaemonStatus, 1200);
-    }
-  } catch (e) {
-    toast(e.message, 'error');
-  }
-}
-
-function _getDefaultDaemonUrl() {
-  const host = location.hostname;
-  if (host === 'localhost' || host === '127.0.0.1') return 'http://localhost:9090';
-  if (location.port === '9527') return `${location.protocol}//${host}:9090`;
-  return location.origin;
-}
-(function() {
-  const el = document.getElementById('daemonApiUrl');
-  if (el && !el.value) el.value = _getDefaultDaemonUrl();
-})();
-
-function _getDaemonUrl() {
-  return (document.getElementById('daemonApiUrl')?.value || _getDefaultDaemonUrl()).replace(/\/+$/, '');
-}
-
-function _formatUptime(seconds) {
-  if (!seconds || seconds < 0) return '-';
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (h > 0) return h + '小时' + m + '分钟';
-  return m + '分钟';
-}
-
-async function refreshDaemonStatus() {
-  const base = _getDaemonUrl();
-  try {
-    const res = await fetch(base + '/api/daemon/status', { signal: AbortSignal.timeout(3000) });
-    const d = await res.json();
-
-    const statusEl = document.getElementById('daemon-status');
-    const label = STATUS_LABELS[d.status] || d.status;
-    const isRunning = d.running;
-    statusEl.textContent = isRunning ? '🟢 ' + label : '🔴 ' + label;
-    statusEl.style.color = isRunning ? 'var(--success)' : 'var(--danger)';
-
-    document.getElementById('daemon-round').textContent = d.round || 0;
-    document.getElementById('daemon-processed').textContent = d.total_processed || 0;
-    document.getElementById('daemon-results').innerHTML =
-      `<span style="color:var(--success)">${d.total_success || 0}</span> / <span style="color:var(--danger)">${d.total_fail || 0}</span>`;
-    document.getElementById('daemon-uptime').textContent = _formatUptime(d.uptime_seconds);
-    document.getElementById('daemon-current').textContent = d.current_video || '无';
-
-    if (d.next_round_time) {
-      const next = new Date(d.next_round_time);
-      document.getElementById('daemon-next').textContent = next.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-    } else {
-      document.getElementById('daemon-next').textContent = '-';
-    }
-
-    const effI = document.getElementById('daemon-eff-interval');
-    const effB = document.getElementById('daemon-eff-batch');
-    if (effI) effI.textContent = d.publishIntervalHours != null ? String(d.publishIntervalHours) : '-';
-    if (effB) effB.textContent = d.videosPerRound != null ? String(d.videosPerRound) : '-';
-
-    document.getElementById('daemonStopBtn').disabled = !isRunning;
-
-    if (!_daemonPollTimer) {
-      _daemonPollTimer = setInterval(refreshDaemonStatus, 10000);
-    }
-  } catch (e) {
-    document.getElementById('daemon-status').textContent = '🔴 无法连接';
-    document.getElementById('daemon-status').style.color = 'var(--danger)';
-    document.getElementById('daemon-round').textContent = '-';
-    document.getElementById('daemon-processed').textContent = '-';
-    document.getElementById('daemon-results').textContent = '-';
-    document.getElementById('daemon-uptime').textContent = '-';
-    document.getElementById('daemon-current').textContent = '-';
-    document.getElementById('daemon-next').textContent = '-';
-    const effI2 = document.getElementById('daemon-eff-interval');
-    const effB2 = document.getElementById('daemon-eff-batch');
-    if (effI2) effI2.textContent = '-';
-    if (effB2) effB2.textContent = '-';
-    document.getElementById('daemonStopBtn').disabled = true;
-    if (_daemonPollTimer) { clearInterval(_daemonPollTimer); _daemonPollTimer = null; }
-  }
-}
-
-async function triggerDaemon() {
-  const base = _getDaemonUrl();
-  const btn = document.getElementById('daemonTriggerBtn');
-  btn.disabled = true;
-  btn.textContent = '触发中...';
-  try {
-    const res = await fetch(base + '/api/daemon/trigger', { method: 'POST' });
-    const d = await res.json();
-    toast(d.message || '已触发');
-    setTimeout(refreshDaemonStatus, 3000);
-  } catch (e) {
-    toast('触发失败: ' + e.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '⚡ 立即执行一轮';
-  }
-}
-
-async function stopDaemon() {
-  if (!confirm('确定要停止 Daemon 吗？将在当前视频处理完后退出。')) return;
-  const base = _getDaemonUrl();
-  try {
-    const res = await fetch(base + '/api/daemon/stop', { method: 'POST' });
-    const d = await res.json();
-    toast(d.message || '停止信号已发送');
-    setTimeout(refreshDaemonStatus, 2000);
-  } catch (e) {
-    toast('发送停止信号失败: ' + e.message, 'error');
-  }
+  renderAutomationChannels();
+  return window.huibeiDailyAutomation.mount(document.getElementById('daily-plan-admin'),
+    (action, params) => window.contentStaffAdmin.request(action, params));
 }
 </script>
+<script src="relationship-manager.js?v=20261003-roles"></script>
+<link rel="stylesheet" href="content-staff-admin.css?v=20261128-mobile">
+<link rel="stylesheet" href="daily-automation.css?v=20261220-daily">
+<script src="daily-automation.js?v=20261221-channel-sequence"></script>
+<script src="content-staff-admin.js?v=20261220-windows-pair"></script>
 </body>
 </html>

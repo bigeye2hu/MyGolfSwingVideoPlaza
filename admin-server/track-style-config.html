@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<title>GolfCam 轨迹配置</title>
+<style>
+* { box-sizing: border-box; }
+:root {
+  --bg: #f5f7fa; --card: #fff; --border: #e4e7ed; --text: #26342d;
+  --muted: #8a978f; --primary: #2d7655; --primary-dark: #205b40;
+  --danger: #d95555; --shadow: 0 2px 14px rgba(24, 48, 36, .08);
+}
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+button, input, select { font: inherit; }
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-box, .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
+.login-box { width: min(380px, 100%); padding: 32px; text-align: center; }
+.login-box h1 { margin: 0 0 6px; font-size: 22px; }
+.login-box p { margin: 0 0 22px; color: var(--muted); }
+.login-box input { width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 14px; }
+.app { display: none; }
+.header { height: 60px; background: var(--card); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; position: sticky; top: 0; z-index: 5; }
+.header h1 { font-size: 18px; margin: 0; }
+.header a { color: var(--primary); text-decoration: none; font-size: 14px; }
+.content { max-width: 1280px; margin: 0 auto; padding: 24px; display: grid; gap: 18px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.card { padding: 18px; }
+.card h2 { margin: 0 0 14px; font-size: 16px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field { display: grid; gap: 5px; }
+.field label { font-size: 12px; color: var(--muted); font-weight: 650; }
+.field input, .field select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.toggles { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.btn { border: 0; border-radius: 6px; padding: 9px 16px; cursor: pointer; background: #e8f1ed; color: var(--text); }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-dark); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-sm { padding: 5px 10px; font-size: 12px; }
+.actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.status { min-height: 20px; color: var(--muted); font-size: 13px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 650; background: #fafafa; }
+.preset-name { width: 150px; }
+.color-row { display: grid; grid-template-columns: 30px 1fr; gap: 6px; margin-bottom: 5px; align-items: center; }
+.color-row input[type="color"] { width: 30px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+.color-row input[type="text"] { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.numeric { width: 86px; }
+.preview { height: 28px; border-radius: 999px; border: 1px solid rgba(0,0,0,.08); background: #eee; }
+.full { grid-column: 1 / -1; }
+@media (max-width: 860px) {
+  .grid, .fields { grid-template-columns: 1fr; }
+  .content { padding: 12px; }
+  table { min-width: 860px; }
+  .table-scroll { overflow-x: auto; }
+}
+</style>
+</head>
+<body>
+<div class="login" id="login">
+  <div class="login-box">
+    <h1>GolfCam 轨迹配置</h1>
+    <p>颜色组合与默认调光参数</p>
+    <input type="password" id="adminKeyInput" placeholder="管理密码" autofocus>
+    <button class="btn btn-primary" style="width:100%" onclick="login()">进入</button>
+    <div class="status" id="loginStatus"></div>
+  </div>
+</div>
+
+<div class="app" id="app">
+  <div class="header">
+    <h1>GolfCam 轨迹配置</h1>
+    <div style="display:flex;gap:14px;align-items:center">
+      <a href="/index.html">返回视频广场后台</a>
+      <button class="btn btn-sm" onclick="logout()">退出</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="actions">
+      <div class="status" id="status">加载中...</div>
+      <div style="display:flex;gap:8px">
+        <button class="btn" onclick="loadConfig()">重新加载</button>
+        <button class="btn btn-primary" onclick="saveConfig()">保存到云端</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2>默认样式</h2>
+        <div class="fields">
+          <div class="field">
+            <label>默认颜色组合</label>
+            <select id="defaultPresetName"></select>
+          </div>
+          <div class="field">
+            <label>默认颜色</label>
+            <input type="color" id="defaultColorHex">
+          </div>
+          <div class="field">
+            <label>不透明度</label>
+            <input type="number" id="defaultOpacity" min="0" max="1" step="0.01">
+          </div>
+          <div class="field">
+            <label>默认宽度</label>
+            <input type="number" id="widthPct" min="5" max="160" step="1">
+          </div>
+          <div class="field">
+            <label>默认拖尾长度</label>
+            <input type="number" id="tailHalfLife" min="5" max="100" step="1">
+          </div>
+          <div class="field">
+            <label>默认速度</label>
+            <input type="number" id="speedLevel" min="0.15" max="0.75" step="0.01">
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>调光参数</h2>
+        <div class="toggles">
+          <label class="toggle"><input type="checkbox" id="showOuterGlow">光晕</label>
+          <label class="toggle"><input type="checkbox" id="showBodyBand">主体</label>
+          <label class="toggle"><input type="checkbox" id="showHighlightCore">亮段</label>
+        </div>
+        <div class="fields">
+          <div class="field"><label>浓度</label><input type="number" id="bandAlphaMultiplier" min="0" max="1.4" step="0.01"></div>
+          <div class="field"><label>峰值</label><input type="number" id="highlightPeak" min="0" max="1" step="0.01"></div>
+          <div class="field"><label>实度</label><input type="number" id="bodyAlphaBase" min="0" max="0.16" step="0.01"></div>
+          <div class="field"><label>芯强</label><input type="number" id="highlightAlphaMax" min="0" max="0.9" step="0.01"></div>
+          <div class="field"><label>亮段</label><input type="number" id="highlightStrength" min="0" max="1.6" step="0.01"></div>
+          <div class="field"><label>弧细</label><input type="number" id="apexThinStrength" min="0" max="0.85" step="0.01"></div>
+          <div class="field"><label>弧域</label><input type="number" id="apexThinRadius" min="0.04" max="0.35" step="0.01"></div>
+          <div class="field"><label>清晰</label><input type="number" id="glowBlurMultiplier" min="0.25" max="1.2" step="0.01"></div>
+          <div class="field"><label>亮段宽度</label><input type="number" id="highlightWidthRatio" min="0.3" max="0.85" step="0.01"></div>
+          <div class="field"><label>高光衰减</label><input type="number" id="highlightFalloffPower" min="0.45" max="1.8" step="0.01"></div>
+        </div>
+      </section>
+
+      <section class="card full">
+        <div class="actions" style="margin-bottom:12px">
+          <h2 style="margin:0">颜色组合</h2>
+          <button class="btn btn-sm" onclick="addPreset()">添加颜色组合</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>名称</th>
+                <th>颜色 1 / 2 / 3</th>
+                <th>预览</th>
+                <th>Glow Blur</th>
+                <th>Glow Alpha</th>
+                <th>Band Alpha</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="presetRows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+const CLOUDBASE_VIDEO_PLAZA_API = 'https://mygolfswingapp-9g2izywqa8ac3f5b-1259543736.ap-shanghai.app.tcloudbase.com/videoPlaza';
+const USE_SAME_ORIGIN_API = location.hostname.endsWith('mygolfai.com.cn') && location.pathname.startsWith('/plaza/');
+const API_URL = USE_SAME_ORIGIN_API ? '/plaza-api/videoPlaza' : CLOUDBASE_VIDEO_PLAZA_API;
+let adminKey = sessionStorage.getItem('plaza_admin_key') || '';
+let config = null;
+
+function $(id) { return document.getElementById(id); }
+function status(text, isError = false) {
+  $('status').textContent = text;
+  $('status').style.color = isError ? 'var(--danger)' : 'var(--muted)';
+}
+function clamp(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+function hex(value, fallback = '#55F3D8') {
+  const raw = String(value || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toUpperCase();
+  return fallback;
+}
+async function api(action, params = {}) {
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, ...params })
+  });
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error(`接口返回不是 JSON（HTTP ${res.status}）`);
+    }
+  }
+  if (!data) {
+    throw new Error(`接口没有返回内容（HTTP ${res.status}）`);
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `请求失败（HTTP ${res.status}）`);
+  }
+  if (!data.success) throw new Error(data.error || '请求失败');
+  return data;
+}
+async function login() {
+  const key = $('adminKeyInput').value.trim();
+  try {
+    await api('adminAuth', { adminKey: key });
+    adminKey = key;
+    sessionStorage.setItem('plaza_admin_key', key);
+    $('login').style.display = 'none';
+    $('app').style.display = 'block';
+    await loadConfig();
+  } catch (e) {
+    $('loginStatus').textContent = e.message || '密码错误';
+    $('loginStatus').style.color = 'var(--danger)';
+  }
+}
+function logout() {
+  adminKey = '';
+  sessionStorage.removeItem('plaza_admin_key');
+  location.reload();
+}
+async function loadConfig() {
+  try {
+    status('加载中...');
+    const data = await api('getTrackStyleConfig');
+    config = data.config;
+    renderConfig();
+    status(`已加载 v${config.version || '-'}，更新时间 ${config.lastUpdated || '-'}`);
+  } catch (e) {
+    status(e.message || '加载失败', true);
+  }
+}
+function renderConfig() {
+  $('defaultColorHex').value = hex(config.defaultColorHex);
+  $('defaultOpacity').value = config.defaultOpacity ?? 0.75;
+  $('widthPct').value = config.styleDefaults?.widthPct ?? 70;
+  $('tailHalfLife').value = config.styleDefaults?.tailHalfLife ?? 70;
+  $('speedLevel').value = config.styleDefaults?.speedLevel ?? 0.45;
+  const t = config.renderTuning || {};
+  ['showOuterGlow', 'showBodyBand', 'showHighlightCore'].forEach(id => { $(id).checked = Boolean(t[id]); });
+  ['bandAlphaMultiplier','highlightPeak','bodyAlphaBase','highlightAlphaMax','highlightStrength','apexThinStrength','apexThinRadius','glowBlurMultiplier','highlightWidthRatio','highlightFalloffPower']
+    .forEach(id => { $(id).value = t[id] ?? ''; });
+  renderPresets();
+}
+function renderPresets() {
+  const select = $('defaultPresetName');
+  select.innerHTML = '';
+  (config.presets || []).forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.name;
+    opt.textContent = p.name;
+    select.appendChild(opt);
+  });
+  select.value = config.defaultPresetName || config.presets?.[0]?.name || '';
+
+  $('presetRows').innerHTML = (config.presets || []).map((p, i) => {
+    const colors = [...(p.gradientColors || [])];
+    while (colors.length < 3) colors.push('#55F3D8');
+    const gradient = `linear-gradient(90deg, ${colors.map(hex).join(', ')})`;
+    return `<tr data-index="${i}">
+      <td><input class="preset-name" value="${escapeHtml(p.name)}" onchange="updatePreset(${i}, 'name', this.value)"></td>
+      <td>${colors.slice(0, 3).map((c, ci) => `<div class="color-row"><input type="color" value="${hex(c)}" oninput="updatePresetColor(${i}, ${ci}, this.value)"><input type="text" value="${hex(c)}" onchange="updatePresetColor(${i}, ${ci}, this.value)"></div>`).join('')}</td>
+      <td><div class="preview" style="background:${gradient}"></div></td>
+      <td><input class="numeric" type="number" min="0" max="80" step="1" value="${p.glowBlur ?? 28}" onchange="updatePreset(${i}, 'glowBlur', this.value)"></td>
+      <td><input class="numeric" type="number" min="0" max="1" step="0.01" value="${p.glowAlpha ?? 0.6}" onchange="updatePreset(${i}, 'glowAlpha', this.value)"></td>
+      <td><input class="numeric" type="number" min="0" max="1" step="0.01" value="${p.bandAlpha ?? 1}" onchange="updatePreset(${i}, 'bandAlpha', this.value)"></td>
+      <td><button class="btn btn-sm btn-danger" onclick="removePreset(${i})">删除</button></td>
+    </tr>`;
+  }).join('');
+}
+function updatePreset(index, key, value) {
+  if (!config.presets[index]) return;
+  config.presets[index][key] = key === 'name' ? value.trim() : Number(value);
+  renderPresets();
+}
+function updatePresetColor(index, colorIndex, value) {
+  const preset = config.presets[index];
+  if (!preset) return;
+  while (preset.gradientColors.length < 3) preset.gradientColors.push('#55F3D8');
+  preset.gradientColors[colorIndex] = hex(value, preset.gradientColors[colorIndex]);
+  renderPresets();
+}
+function addPreset() {
+  config.presets.push({ name: `新颜色 ${config.presets.length + 1}`, gradientColors: ['#35DFC7', '#55F3D8', '#8FFFF0'], glowBlur: 28, glowAlpha: 0.6, bandAlpha: 1 });
+  renderPresets();
+}
+function removePreset(index) {
+  if ((config.presets || []).length <= 1) { status('至少保留一个颜色组合', true); return; }
+  config.presets.splice(index, 1);
+  renderPresets();
+}
+function collectConfig() {
+  const tuning = config.renderTuning || {};
+  const next = {
+    ...config,
+    version: String(Date.now()),
+    defaultPresetName: $('defaultPresetName').value,
+    defaultColorHex: hex($('defaultColorHex').value),
+    defaultOpacity: clamp($('defaultOpacity').value, 0, 1, 0.75),
+    styleDefaults: {
+      widthPct: clamp($('widthPct').value, 5, 160, 70),
+      tailHalfLife: clamp($('tailHalfLife').value, 5, 100, 70),
+      speedLevel: clamp($('speedLevel').value, 0.15, 0.75, 0.45),
+      showDistance: false,
+      totalDistance: 150,
+      distanceUnit: 'yards'
+    },
+    renderTuning: {
+      ...tuning,
+      showOuterGlow: $('showOuterGlow').checked,
+      showBodyBand: $('showBodyBand').checked,
+      showHighlightCore: $('showHighlightCore').checked,
+      bandAlphaMultiplier: clamp($('bandAlphaMultiplier').value, 0, 1.4, 1),
+      highlightPeak: clamp($('highlightPeak').value, 0, 1, 0.35),
+      bodyAlphaBase: clamp($('bodyAlphaBase').value, 0, 0.16, 0.10),
+      highlightAlphaMax: clamp($('highlightAlphaMax').value, 0, 0.9, 0.9),
+      highlightStrength: clamp($('highlightStrength').value, 0, 1.6, 1.6),
+      apexThinStrength: clamp($('apexThinStrength').value, 0, 0.85, 0.6),
+      apexThinRadius: clamp($('apexThinRadius').value, 0.04, 0.35, 0.2),
+      glowBlurMultiplier: clamp($('glowBlurMultiplier').value, 0.25, 1.2, 0.82),
+      highlightWidthRatio: clamp($('highlightWidthRatio').value, 0.3, 0.85, 0.5),
+      highlightFalloffPower: clamp($('highlightFalloffPower').value, 0.45, 1.8, 0.82)
+    },
+    presets: (config.presets || []).map((p, i) => ({
+      name: String(p.name || `颜色 ${i + 1}`).trim(),
+      gradientColors: (p.gradientColors || []).slice(0, 3).map(c => hex(c)),
+      glowBlur: clamp(p.glowBlur, 0, 80, 28),
+      glowAlpha: clamp(p.glowAlpha, 0, 1, 0.6),
+      bandAlpha: clamp(p.bandAlpha, 0, 1, 1)
+    }))
+  };
+  return next;
+}
+async function saveConfig() {
+  try {
+    config = collectConfig();
+    status('保存中...');
+    const data = await api('setTrackStyleConfig', { adminKey, config });
+    config = data.config;
+    renderConfig();
+    status(`已保存 v${config.version}`);
+  } catch (e) {
+    status(e.message || '保存失败', true);
+  }
+}
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m]));
+}
+if (adminKey) {
+  $('login').style.display = 'none';
+  $('app').style.display = 'block';
+  loadConfig();
+}
+</script>
+</body>
+</html>

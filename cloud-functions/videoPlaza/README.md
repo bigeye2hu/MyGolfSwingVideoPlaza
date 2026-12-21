@@ -1,5 +1,7 @@
 # CloudBase videoPlaza
 
+> 生产版本提示（2026-12-21）：本目录是云函数的维护位置，但当前代码尚未与包含每日计划、YouTube 频道和员工工作台的线上版本对齐。禁止把本目录作为完整生产包直接覆盖部署。来源及验收见 [Windows 交付约定](../../collectors/windows/README.md)。
+
 This directory owns the CloudBase `videoPlaza` function for the video plaza.
 
 ## Environment

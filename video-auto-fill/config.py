@@ -4,57 +4,29 @@
 import os
 from pathlib import Path
 
-
-def _env(name: str, default: str = "") -> str:
-    return os.environ.get(name, default).strip()
-
 # ── 路径 ──
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 VIDEOS_DIR = DATA_DIR / "videos"
 OPERATIONS_FILE = DATA_DIR / "operations.json"
 
-
-def _load_dotenv(path: Path) -> None:
-    if not path.exists():
-        return
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = value
-
-
-_load_dotenv(BASE_DIR / ".env")
-
 # ── 腾讯云 CloudBase ──
-CLOUDBASE_API = _env(
-    "CLOUDBASE_API",
-    "https://mygolfswingapp-9g2izywqa8ac3f5b-1259543736.ap-shanghai.app.tcloudbase.com/videoPlaza",
-)
-ADMIN_KEY = _env("PLAZA_ADMIN_KEY")
+CLOUDBASE_API = "https://mygolfswingapp-9g2izywqa8ac3f5b-1259543736.ap-shanghai.app.tcloudbase.com/videoPlaza"
+ADMIN_KEY = os.environ.get("PLAZA_ADMIN_KEY") or os.environ.get("VIDEO_PLAZA_ADMIN_KEY", "")
 
 # ── 腾讯云 VOD ──
-VOD_SECRET_ID = _env("VOD_SECRET_ID")
-VOD_SECRET_KEY = _env("VOD_SECRET_KEY")
-VOD_REGION = _env("VOD_REGION", "ap-shanghai")
+VOD_SECRET_ID = os.environ.get("VOD_SECRET_ID", "")
+VOD_SECRET_KEY = os.environ.get("VOD_SECRET_KEY", "")
+VOD_REGION = "ap-shanghai"
 
 # ── TikHub ──
-TIKHUB_TOKEN = _env("TIKHUB_TOKEN")
-TIKHUB_BASE = _env("TIKHUB_BASE", "https://api.tikhub.io")
+TIKHUB_TOKEN = os.environ.get("TIKHUB_TOKEN", "")
+TIKHUB_BASE = "https://api.tikhub.io"
 
 # ── LLM (MiniMax) ──
-LLM_API_URL = _env("LLM_API_URL", "https://api.minimaxi.com/anthropic/v1/messages")
-LLM_API_KEY = _env("LLM_API_KEY")
-LLM_MODEL = _env("LLM_MODEL", "MiniMax-M2.7")
-
-# ── Download guards ──
-DOWNLOAD_MAX_SECONDS = int(float(_env("DOWNLOAD_MAX_SECONDS", "300")))
-DOWNLOAD_READ_TIMEOUT_SECONDS = int(float(_env("DOWNLOAD_READ_TIMEOUT_SECONDS", "45")))
+LLM_API_URL = "https://api.minimaxi.com/anthropic/v1/messages"
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
+LLM_MODEL = os.environ.get("LLM_MODEL") or "MiniMax-M3.1-Flash"
 
 # ── 运行参数 ──
 DEFAULT_DOWNLOAD_COUNT = 1

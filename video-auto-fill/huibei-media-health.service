@@ -1,0 +1,40 @@
+[Unit]
+Description=Huibei weekly complete media checks and guarded recovery
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=3600
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+User=huibei-content
+Group=huibei-content
+WorkingDirectory=/opt/video-auto-fill
+EnvironmentFile=/etc/huibei/content-worker.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/video-auto-fill/venv/bin/python -B /opt/video-auto-fill/media_health.py
+Restart=on-failure
+RestartSec=900
+TimeoutStartSec=12h
+TimeoutStopSec=60
+KillSignal=SIGTERM
+UMask=0077
+Nice=10
+CPUWeight=20
+IOWeight=20
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/video-auto-fill/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+StandardOutput=journal
+StandardError=journal

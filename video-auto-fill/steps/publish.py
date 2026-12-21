@@ -4,9 +4,9 @@ Step 6: 发布到视频广场 (addVideo API)
 import json
 import subprocess
 import time
-from datetime import datetime
 
 from config import CLOUDBASE_API, ADMIN_KEY
+from utils.content_metadata import infer_content_metadata, source_timestamp
 
 
 def publish_to_plaza(
@@ -31,6 +31,7 @@ def publish_to_plaza(
         "action": "addVideo",
         "adminKey": ADMIN_KEY,
         "title": video_info["title"],
+        "description": video_info.get("description", ""),
         "vodFileId": file_id,
         "vodURL": vod_url,
         "coverURL": cover_url or "",
@@ -40,6 +41,12 @@ def publish_to_plaza(
         "categoryId": category_id,
         "sourceType": "curated",
         "sourceAwemeId": video_info["aweme_id"],
+        "sourcePlatform": video_info.get("source_platform", "douyin"),
+        "sourceVideoId": str(video_info["aweme_id"]),
+        "sourceURL": video_info.get("source_url") or f"https://www.douyin.com/video/{video_info['aweme_id']}",
+        "sourcePublishTime": source_timestamp(video_info.get("source_publish_time")),
+        "contentMetadata": infer_content_metadata(video_info),
+        "rightsStatus": video_info.get("rights_status", "unknown"),
         "tags": tags,
         "addedBy": added_by,
         "classificationHit": classification_hit,

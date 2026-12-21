@@ -1,0 +1,12 @@
+certifi==2026.2.25
+charset-normalizer==3.4.6
+cos_python_sdk_v5==1.9.41
+crcmod==1.7
+idna==3.11
+pycryptodome==3.23.0
+pypinyin==0.55.0
+requests==2.33.0
+six==1.17.0
+tencentcloud-sdk-python==3.1.63
+urllib3==2.6.3
+xmltodict==1.0.4
