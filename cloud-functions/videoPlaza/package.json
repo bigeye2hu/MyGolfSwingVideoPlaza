@@ -4,7 +4,7 @@
   "description": "视频广场云函数 - 公共授权教学视频管理、点赞、收藏、评论",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test"
   },
   "dependencies": {
     "@cloudbase/node-sdk": "^2.7.6",

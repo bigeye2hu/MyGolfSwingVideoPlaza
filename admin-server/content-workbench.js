@@ -545,7 +545,7 @@
     $('#page-content').innerHTML = pageHead('采集自动化', '按每日目标安排抖音和 YouTube 任务。') +
       '<div id="daily-plan-staff"></div>' +
       `<section class="daily-channels"><h3>YouTube 频道与任务</h3>
-        ${partners.length ? partners.map(coach => `<div class="daily-channel"><span>${escape(coach.name || coach.id)}</span>${button('youtube-config', '采集设置与任务', `data-id="${attr(coach.id)}"`)}</div>`).join('') : '<p>请在作者资料中登记想要跟踪的 YouTube 频道。</p>'}
+        ${partners.length ? partners.map(coach => `<div class="daily-channel"><span>${escape(coach.name || coach.id)}</span>${youtubeConfigControl(coach, '采集设置与任务')}</div>`).join('') : '<p>请在作者资料中登记想要跟踪的 YouTube 频道。</p>'}
         <a class="button-link" href="#authors">管理作者与频道</a>
         <a class="button-link" href="#diagnostics">查看处理任务</a></section>`;
     await window.huibeiDailyAutomation.mount($('#daily-plan-staff'), api);
@@ -573,17 +573,28 @@
         const url = new URL(link.url);
         if (url.protocol !== 'https:' || url.username || url.password || url.port ||
             !['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(url.hostname)) continue;
-        if (!/^\/(?:@[^/]+|(?:channel|c|user)\/[^/]+)(?:\/(?:shorts|videos|featured|streams|playlists))?\/?$/.test(url.pathname)) continue;
+        if (!window.huibeiYouTubeChannel.parse(link.url) &&
+            !/^\/(?:c|user)\/[\w.-]+(?:\/(?:shorts|videos|featured|streams|playlists))?\/?$/.test(url.pathname)) continue;
         return url.origin + url.pathname;
       } catch (_) { /* Ignore incomplete links in older coach profiles. */ }
     }
     return '';
   }
+  function youtubeChannel(author) {
+    const link = asArray(author.externalLinks).find(item => item.platform === 'youtube' && item.url);
+    return window.huibeiYouTubeChannel.parse(link?.url);
+  }
+  function youtubeConfigControl(author,label) {
+    const channel = youtubeChannel(author);
+    if (!channel) return '<span class="hint">请编辑作者资料，填写 @账号或固定频道 ID。</span>';
+    if (!channel.id) return `<span class="hint">${escape(channel.handle)} · ${window.huibeiYouTubeChannel.pending}</span>`;
+    return button('youtube-config',label,`data-id="${attr(author.id)}"`);
+  }
   function youtubeAuthorActions(author) {
     const url = youtubeChannelUrl(author.externalLinks);
     if (!url) return '';
     const channel = `<a class="button-link" href="${attr(url)}" target="_blank" rel="noopener noreferrer">YouTube 频道</a>`;
-    return channel + (advanced() ? button('youtube-config', 'YouTube 采集设置', `data-id="${attr(author.id)}"`) : '');
+    return channel + (advanced() ? youtubeConfigControl(author, 'YouTube 采集设置') : '');
   }
   function youtubeSelectionId(value, kind) {
     const input = value.trim(), isId = id => /^[A-Za-z0-9_-]{11}$/.test(id || '');
@@ -604,7 +615,7 @@
   async function openYouTubeConfig(coachId) {
     if (!advanced()) return;
     const author = (state.authors || []).find(row => row.id === coachId) || coaches().find(row => row.id === coachId);
-    if (!author || !youtubeChannelUrl(author.externalLinks)) return;
+    if (!author || !youtubeChannel(author)?.id) return;
     const dialog = $('#form-dialog');
     $('#form-dialog-title').textContent = (author.name || coachId) + ' · YouTube 采集';
     $('#form-dialog-content').innerHTML = '<div id="youtube-panel" class="form-stack"></div>';
@@ -822,7 +833,13 @@
     const author = (state.authors || []).find(item => item.id === id) || coaches().find(item => item.id === id) || {};
     const links = asArray(author.externalLinks); const dialog = $('#form-dialog');
     $('#form-dialog-title').textContent = id ? '编辑作者资料' : '新建作者';
-    $('#form-dialog-content').innerHTML = `<form id="author-form" class="form-stack"><div class="form-grid"><label>作者名称<input name="name" value="${attr(author.name)}" required maxlength="100"></label><label>合作类型<select name="tier">${optionRows([{ id: 'curated', name: '精选作者' }, { id: 'official_partner', name: '官方合作' }], author.tier || 'curated', '请选择')}</select></label><label class="wide">简介<textarea name="bio" maxlength="3000">${escape(author.bio)}</textarea></label><label class="wide">资质说明<input name="certification" value="${attr(author.certification)}" maxlength="300"></label><label>地区<input name="region" value="${attr(author.region)}" maxlength="100"></label><label>抖音账号<input name="douyinId" value="${attr(author.douyinId)}" maxlength="128"></label><label class="wide">头像图片链接<input name="avatarURL" type="url" value="${attr(author.avatarURL)}" placeholder="https://"></label><label class="wide">主页背景图链接<input name="bannerURL" type="url" value="${attr(author.bannerURL)}" placeholder="https://"></label></div><fieldset style="border:0;padding:0;margin:0"><legend class="small muted" style="margin-bottom:10px">作者标识</legend><div class="choice-list">${[['official', '官方合作'], ['certified', '认证教练'], ['vip', 'VIP']].map(([key, name]) => `<label class="choice"><input type="checkbox" name="badges" value="${key}" ${asArray(author.badges).includes(key) ? 'checked' : ''}>${name}</label>`).join('')}</div></fieldset><div class="form-section"><h3>来源账号</h3><p class="hint" style="margin-bottom:12px">用于 App 展示与核对出处。没有资料的项目可留空。</p>${['douyin', 'wechat', 'bilibili', 'xiaohongshu', 'youtube'].map(platform => { const item = links.find(link => link.platform === platform) || {}; const name = { douyin: '抖音', wechat: '微信', bilibili: '哔哩哔哩', xiaohongshu: '小红书', youtube: 'YouTube' }[platform]; return `<div class="form-grid" style="margin-bottom:12px"><label>${name}显示账号<input name="link_${platform}_name" value="${attr(item.displayName)}" maxlength="150"></label><label>${name}主页链接<input name="link_${platform}_url" type="url" value="${attr(item.url)}" placeholder="https://"></label></div>`; }).join('')}</div><label class="check-line"><input type="checkbox" name="autoFillEnabled" ${author.autoFillEnabled ? 'checked' : ''}>持续收集这个作者的抖音新视频</label><p class="hint">仅使用已登记的抖音主页，不会启动 YouTube 采集。</p><p id="author-error" class="inline-error" role="alert" hidden></p><div class="button-row"><button type="submit" class="primary full">保存作者资料</button></div></form>`;
+    const sourceFields = ['douyin','wechat','bilibili','xiaohongshu','youtube'].map(platform => {
+      const item = links.find(link => link.platform === platform) || {};
+      const name = {douyin:'抖音',wechat:'微信',bilibili:'哔哩哔哩',xiaohongshu:'小红书',youtube:'YouTube'}[platform];
+      const profile = platform === 'youtube';
+      return `<div class="form-grid" style="margin-bottom:12px"><label>${name}显示账号<input name="link_${platform}_name" value="${attr(item.displayName || item.displayId)}" maxlength="150"></label><label>${name}主页链接<input name="link_${platform}_url" type="${profile ? 'text' : 'url'}" value="${attr(item.url)}" placeholder="${profile ? '@账号、频道主页或固定频道 ID' : 'https://'}"></label></div>`;
+    }).join('');
+    $('#form-dialog-content').innerHTML = `<form id="author-form" class="form-stack"><div class="form-grid"><label>作者名称<input name="name" value="${attr(author.name)}" required maxlength="100"></label><label>合作类型<select name="tier">${optionRows([{ id: 'curated', name: '精选作者' }, { id: 'official_partner', name: '官方合作' }], author.tier || 'curated', '请选择')}</select></label><label class="wide">简介<textarea name="bio" maxlength="3000">${escape(author.bio)}</textarea></label><label class="wide">资质说明<input name="certification" value="${attr(author.certification)}" maxlength="300"></label><label>地区<input name="region" value="${attr(author.region)}" maxlength="100"></label><label>抖音账号<input name="douyinId" value="${attr(author.douyinId)}" maxlength="128"></label><label class="wide">头像图片链接<input name="avatarURL" type="url" value="${attr(author.avatarURL)}" placeholder="https://"></label><label class="wide">主页背景图链接<input name="bannerURL" type="url" value="${attr(author.bannerURL)}" placeholder="https://"></label></div><fieldset style="border:0;padding:0;margin:0"><legend class="small muted" style="margin-bottom:10px">作者标识</legend><div class="choice-list">${[['official', '官方合作'], ['certified', '认证教练'], ['vip', 'VIP']].map(([key, name]) => `<label class="choice"><input type="checkbox" name="badges" value="${key}" ${asArray(author.badges).includes(key) ? 'checked' : ''}>${name}</label>`).join('')}</div></fieldset><div class="form-section"><h3>来源账号</h3><p class="hint" style="margin-bottom:12px">用于 App 展示与核对出处。没有资料的项目可留空。</p>${sourceFields}<p class="hint">Windows 采集机会在下次同步时核对新的 YouTube @账号。核对完成后，请在「自动采集」配置频道。</p></div><label class="check-line"><input type="checkbox" name="autoFillEnabled" ${author.autoFillEnabled ? 'checked' : ''}>持续收集这个作者的抖音新视频</label><p class="hint">仅使用已登记的抖音主页，不会启动 YouTube 采集。</p><p id="author-error" class="inline-error" role="alert" hidden></p><div class="button-row"><button type="submit" class="primary full">保存作者资料</button></div></form>`;
     if (!advanced()) {
       $('#author-form [name=tier]')?.closest('label').remove();
       $('#author-form [name=badges]')?.closest('fieldset').remove();
@@ -834,9 +851,21 @@
       event.preventDefault(); const form = event.target, values = new FormData(form), submit = $('button[type=submit]', form); submit.disabled = true; setFormError('#author-error', '');
       try {
         const next = { ...author, name: values.get('name').trim(), ...(advanced() ? { tier: values.get('tier') } : {}), bio: values.get('bio').trim(), certification: values.get('certification').trim(), region: values.get('region').trim(), douyinId: values.get('douyinId').trim(), avatarURL: values.get('avatarURL').trim(), bannerURL: values.get('bannerURL').trim(), ...(advanced() ? { badges: values.getAll('badges'), autoFillEnabled: values.has('autoFillEnabled') } : {}), externalLinks: links.filter(link => !['douyin', 'wechat', 'bilibili', 'xiaohongshu', 'youtube'].includes(link.platform)) };
-        for (const platform of ['douyin', 'wechat', 'bilibili', 'xiaohongshu', 'youtube']) { const url = values.get(`link_${platform}_url`).trim(), displayName = values.get(`link_${platform}_name`).trim(); if (url || displayName) next.externalLinks.push({ platform, url, displayName, label: { douyin: '抖音', wechat: '微信', bilibili: '哔哩哔哩', xiaohongshu: '小红书', youtube: 'YouTube' }[platform] }); }
+        for (const platform of ['douyin', 'wechat', 'bilibili', 'xiaohongshu', 'youtube']) {
+          let url = values.get(`link_${platform}_url`).trim();
+          const displayName = values.get(`link_${platform}_name`).trim();
+          if (platform === 'youtube' && url) {
+            const channel = window.huibeiYouTubeChannel.parse(url);
+            if (channel) url = channel.url;
+            else if (!links.some(link => link.platform === 'youtube' && link.url === url))
+              throw new Error('请填写 YouTube @账号、频道主页或固定频道 ID。');
+          }
+          if (url || displayName) next.externalLinks.push({platform,url,displayName,label:{douyin:'抖音',wechat:'微信',bilibili:'哔哩哔哩',xiaohongshu:'小红书',youtube:'YouTube'}[platform]});
+        }
+        if (author.id && window.huibeiYouTubeChannel.sameLinks(links,next.externalLinks)) delete next.externalLinks;
         if (author.id && next.avatarURL === (author.avatarURL || '')) delete next.avatarURL;
-        const response = await api('SaveCoach', { coach: next }); if (!response.coach) throw new Error('保存结果暂未确认，请刷新作者列表核对。');
+        const response = await api('SaveCoach', {coach:next,...(author.id && next.externalLinks ? {expectedRevision:Number(author.revision)||0} : {})});
+        if (!response.coach) throw new Error('保存结果暂未确认，请刷新作者列表核对。');
         await getOptions(true); dialog.close(); toast('作者资料已保存'); await navigate();
       } catch (error) { setFormError('#author-error', readableError(error)); } finally { submit.disabled = false; }
     });

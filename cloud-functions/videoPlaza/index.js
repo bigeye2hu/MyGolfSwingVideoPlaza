@@ -14,23 +14,26 @@ const crypto = require('crypto');
 const https = require('https');
 const nodemailer = require('nodemailer');
 
-const app = cloudbase.init({
-    env: process.env.TCB_ENV || 'mygolfswingapp-9g2izywqa8ac3f5b'
-});
+const productionEnv = process.env.PLAZA_PRODUCTION_ENV || '';
+const databaseEnv = process.env.TCB_ENV || productionEnv;
+const app = cloudbase.init(databaseEnv ? {env:databaseEnv} : {});
 
 const db = app.database();
 const _ = db.command;
+const contactPolicy = require('./contactPolicy').createContactPolicy(db);
+const publicMentions = require('./publicMentions').createPublicMentions(db, contactPolicy);
+const publicVisibility = require('./publicSource');
+const contentQuestions = require('./contentQuestions').createContentQuestions(db);
+const contentMetadata = require('./contentMetadata');
+const recommendation = require('./recommendationService').createRecommendationService(db, contactPolicy);
+const RECOMMENDATION_COLLECTIONS = require('./recommendationService').COLLECTIONS;
 
-const mailTransporter = nodemailer.createTransport({
-    host: 'smtp.163.com',
-    port: 465,
-    secure: true,
-    auth: {
-        user: process.env.MAIL_USER || '',
-        pass: process.env.MAIL_PASS || ''
-    }
-});
-const ADMIN_EMAIL = '372931693@qq.com';
+const ADMIN_EMAIL = process.env.PLAZA_ADMIN_EMAIL || '';
+const mailTransporter = process.env.MAIL_USER && process.env.MAIL_PASS && ADMIN_EMAIL ? nodemailer.createTransport({
+    host: process.env.MAIL_HOST || 'smtp.163.com',
+    port: 465, secure: true,
+    auth: {user: process.env.MAIL_USER, pass: process.env.MAIL_PASS}
+}) : null;
 
 const COLLECTIONS = {
     VIDEOS: 'plaza_videos',
@@ -40,9 +43,14 @@ const COLLECTIONS = {
     FAVORITES: 'plaza_favorites',
     COMMENTS: 'plaza_comments',
     REPORTS: 'plaza_reports',
+    CLIENT_ERRORS: 'plaza_client_errors',
     CLAIMS: 'plaza_claims',
     AUTO_FILL: 'plaza_auto_fill',
+    TRACK_STYLE_CONFIG: 'plaza_track_style_config',
+    APP_UPDATE_CONFIG: 'plaza_app_update_config',
     QUALITY_CANDIDATES: 'plaza_quality_candidates',
+    QUESTIONS: 'plaza_questions',
+    VIDEO_QUESTIONS: 'plaza_video_questions',
 };
 
 const AUTO_FILL_DOC_ID = 'config';
@@ -51,30 +59,140 @@ const AUTO_FILL_DEFAULTS = {
     videosPerRound: 1,
 };
 
-// 管理员密钥（CloudBase 云函数环境变量中配置）
-const ADMIN_KEY = process.env.PLAZA_ADMIN_KEY || process.env.ADMIN_KEY || '';
+const CATEGORY_RANKING_DOC_ID = 'category_ranking_config';
+const CATEGORY_RANKING_DEFAULTS = {
+    manualWeightPct: 60,        // 人工权重占比 0..100（视频数量占比 = 100 - manualWeightPct）
+    videoCountSaturation: 30,   // 视频数量对数饱和基准 K（达到 K 条时视频数量分达到 100）
+    topParentLimit: 8,          // 找视频横滑栏最多展示前 N 个一级分类（0 表示不限）
+    topSubcategoryLimit: 10,    // 教练主页横滑栏最多展示前 N 个二级分类（0 表示不限）
+    minVideoCount: 1,           // 公开视频数低于该门槛不进入横滑栏排名
+    minScore: 0,                // 综合得分低于该门槛不进入横滑栏排名
+};
+
+const TRACK_STYLE_CONFIG_DOC_ID = 'config';
+const TRACK_STYLE_CONFIG_DEFAULTS = {
+    version: '1.0.0',
+    lastUpdated: '2026-06-18',
+    defaultPresetName: '青蓝薄荷',
+    defaultColorHex: '#55F3D8',
+    defaultOpacity: 0.75,
+    styleDefaults: {
+        widthPct: 70,
+        tailHalfLife: 70,
+        speedLevel: 0.45,
+        showDistance: false,
+        totalDistance: 150,
+        distanceUnit: 'yards',
+    },
+    renderTuning: {
+        showOuterGlow: false,
+        showBodyBand: true,
+        showHighlightCore: true,
+        bandAlphaMultiplier: 1.0,
+        bodyAlphaBase: 0.10,
+        bodyAlphaScale: 0.98,
+        glowBlurMultiplier: 0.82,
+        outerGlowMultiplier: 0.62,
+        fillGlowMultiplier: 0.22,
+        highlightWidthRatio: 0.50,
+        highlightAlphaMax: 0.90,
+        highlightWhiteLiftBase: 0.00,
+        highlightWhiteLiftScale: 0.00,
+        highlightStart: 0.00,
+        highlightEnd: 0.96,
+        highlightPeak: 0.35,
+        highlightStrength: 1.6,
+        widthTaperPower: 1.36,
+        apexThinStrength: 0.60,
+        apexThinRadius: 0.20,
+        highlightFalloffPower: 0.82,
+    },
+    presets: [
+        { name: '玫瑰荧光', gradientColors: ['#FF3F91', '#FF5FA8', '#FF8EC3'], glowBlur: 28, glowAlpha: 0.68, bandAlpha: 1.00 },
+        { name: '杏橙荧光', gradientColors: ['#FF9C24', '#FFB742', '#FFD36B'], glowBlur: 28, glowAlpha: 0.66, bandAlpha: 1.00 },
+        { name: '青蓝薄荷', gradientColors: ['#35DFC7', '#55F3D8', '#8FFFF0'], glowBlur: 30, glowAlpha: 0.70, bandAlpha: 1.00 },
+        { name: '炭黑雾光', gradientColors: ['#404744', '#656E69', '#9AA39E'], glowBlur: 22, glowAlpha: 0.36, bandAlpha: 0.84 },
+        { name: '热粉光束', gradientColors: ['#E54D91', '#FF63A3', '#FF8FC0'], glowBlur: 28, glowAlpha: 0.60, bandAlpha: 0.94 },
+        { name: '荧光青柠', gradientColors: ['#A8DC32', '#C4F94C', '#E2FF83'], glowBlur: 28, glowAlpha: 0.60, bandAlpha: 0.94 },
+        { name: '珍珠白', gradientColors: ['#C3CCC8', '#F0F6F3', '#FFFFFF'], glowBlur: 24, glowAlpha: 0.46, bandAlpha: 0.88 },
+        { name: '薄荷绿光', gradientColors: ['#43E691', '#63F7AE', '#9AFFD0'], glowBlur: 30, glowAlpha: 0.68, bandAlpha: 1.00 },
+        { name: '紫莓荧光', gradientColors: ['#A855F7', '#C084FC', '#F0ABFC'], glowBlur: 30, glowAlpha: 0.68, bandAlpha: 1.00 },
+        { name: '湖蓝荧光', gradientColors: ['#21B7FF', '#4FD2FF', '#96ECFF'], glowBlur: 30, glowAlpha: 0.68, bandAlpha: 1.00 },
+        { name: '珊瑚蜜桃', gradientColors: ['#FF5E72', '#FF7F6E', '#FFB083'], glowBlur: 28, glowAlpha: 0.64, bandAlpha: 1.00 },
+        { name: '金柠荧光', gradientColors: ['#FFE143', '#DFFF4E', '#B9FF5A'], glowBlur: 30, glowAlpha: 0.66, bandAlpha: 1.00 },
+    ],
+};
+
+const APP_UPDATE_CONFIG_DOC_IDS = { ios: 'ios', android: 'android' };
+const APP_UPDATE_POLICY_DEFAULTS = {
+    ios: {
+        enabled: true,
+        platform: 'ios',
+        latestVersion: '2.6',
+        minimumSupportedVersion: '2.5',
+        title: '发现新版本',
+        message: '更新后可获得更稳定的登录、Memo 同步和视频体验。',
+        releaseNotes: '性能与稳定性优化',
+        storeURL: 'https://apps.apple.com/cn/app/id6754036372',
+        remindIntervalHours: 24,
+        rolloutPercentage: 100,
+        forceAfter: '',
+        allowLocalAccess: true,
+        lastUpdated: '2026-09-06T00:00:00.000Z',
+    },
+    android: {
+        // 管理员明确启用前保持静默，避免默认值阻塞尚未进入 Play 正式轨道的安装包。
+        enabled: false,
+        platform: 'android',
+        latestVersion: '2.5',
+        minimumSupportedVersion: '2.5',
+        title: '发现新版本',
+        message: '更新后可获得更稳定的登录、Memo 同步和挥呗空间体验。',
+        releaseNotes: '性能与稳定性优化',
+        storeURL: 'https://play.google.com/store/apps/details?id=com.mygolfswing.app',
+        remindIntervalHours: 24,
+        rolloutPercentage: 100,
+        forceAfter: '',
+        allowLocalAccess: false,
+        lastUpdated: '2026-09-24T00:00:00.000Z',
+    },
+};
+
+// 管理员密钥只从云函数环境变量读取，避免被打包进代码或客户端。
+const ADMIN_KEY = process.env.PLAZA_ADMIN_KEY || process.env.VIDEO_PLAZA_ADMIN_KEY || '';
+const contentStaff = require('./contentStaff').createContentStaffService(db, { ownerSecret: ADMIN_KEY, authSecret:process.env.AUTH_TOKEN_SECRET || '' });
+const contentWorkbench = require('./contentWorkbench').createContentWorkbench(db, contentStaff, {
+    // Staff/VOD are deployment-wide: the trusted environment binds one tenant.
+    youtubeOrgId: !!productionEnv && databaseEnv===productionEnv ? productionEnv :
+        databaseEnv===process.env.PLAZA_YOUTUBE_STAGING_ENV ? process.env.PLAZA_YOUTUBE_ORG_ID : '',
+    requireManagedYouTube:!!productionEnv && databaseEnv===productionEnv,
+    workerKey: process.env.CONTENT_WORKBENCH_WORKER_KEY || ADMIN_KEY,
+    uploadSignature: getVodUploadSignature,
+    mediaInfo: ({fileId})=>getVodMediaInfo({fileId,preferOriginal:true}),
+    sendShortfall: sendDailyShortfall,
+    uploadAvatar: require('./youtubeAvatar').createAvatarUploader(app,databaseEnv),
+});
 
 // 腾讯云 VOD API 凭证（在 CloudBase 控制台 -> 云函数 -> 环境变量中配置）
 const VOD_SECRET_ID = process.env.VOD_SECRET_ID || '';
 const VOD_SECRET_KEY = process.env.VOD_SECRET_KEY || '';
-const VOD_REGION = process.env.VOD_REGION || 'ap-guangzhou';
-const TENCENT_SECRET_ID = process.env.TENCENT_SECRET_ID || VOD_SECRET_ID;
-const TENCENT_SECRET_KEY = process.env.TENCENT_SECRET_KEY || VOD_SECRET_KEY;
-const TIKHUB_TOKEN = process.env.TIKHUB_TOKEN || '';
-const TIKHUB_BASE = process.env.TIKHUB_BASE || 'https://api.tikhub.io';
-const LLM_API_URL = process.env.LLM_API_URL || 'https://api.minimaxi.com/anthropic/v1/messages';
-const LLM_API_KEY = process.env.LLM_API_KEY || '';
-const LLM_MODEL = process.env.LLM_MODEL || 'MiniMax-M2.7';
-
-const QUALITY_STATUSES = ['premium', 'standard', 'hidden'];
-const QUALITY_LABELS = { premium: '优质', standard: '普通', hidden: '隐藏' };
-const QUALITY_SCORE_THRESHOLDS = { hiddenMax: 39, premiumMin: 75 };
-const SOURCE_BASE_WEIGHTS = { official: 100, curated: 50, discovered: 10 };
 
 /**
  * 云函数入口
  */
 exports.main = async (event, context) => {
+    const nativeTimer = event && event.Type === 'Timer' &&
+        !['body', 'headers', 'httpMethod', 'requestContext', 'path', 'rawPath', 'queryStringParameters']
+            .some(key => Object.prototype.hasOwnProperty.call(event, key));
+    if (nativeTimer && event.TriggerName === 'purgePlazaWatchHistory') {
+        return recommendation.processMaintenance();
+    }
+    if (nativeTimer && event.TriggerName === 'retryPlazaMentions') {
+        const [mentions,plan]=await Promise.allSettled([publicMentions.retryPending(),contentWorkbench.dailyTick()]);
+        if(plan.status==='rejected')console.error('[DailyPlan] tick failed');
+        if(mentions.status==='rejected')throw mentions.reason;
+        return mentions.value;
+    }
     let params;
     if (typeof event.body === 'string') {
         try {
@@ -90,15 +208,54 @@ exports.main = async (event, context) => {
     console.log('[VideoPlaza] action=' + action);
 
     try {
+        if (typeof action === 'string' && action.startsWith('contentWorkbench')) {
+            if (action === 'contentWorkbenchAppSession') {
+                await contentWorkbench.ensureCollections();
+                return await contentStaff.issueAppSession({ event, authToken:restParams.authToken, sessionToken:restParams.sessionToken });
+            }
+            if (action === 'contentWorkbenchOwnerSession') {
+                if (!ADMIN_KEY || restParams.adminKey !== ADMIN_KEY) {
+                    return { success: false, code: 'STAFF_FORBIDDEN', error: '请先登录负责人管理后台' };
+                }
+                await contentWorkbench.ensureCollections();
+                return await contentStaff.issueOwnerSession({ ownerSecret: ADMIN_KEY });
+            }
+            const headers = event.headers || {};
+            const authHeader = Object.entries(headers).find(([key]) => key.toLowerCase() === 'authorization')?.[1] || '';
+            const token = String(authHeader).replace(/^Bearer\s+/i, '') || restParams.contentToken;
+            return await contentWorkbench.handle(action.slice('contentWorkbench'.length), restParams, token);
+        }
         switch (action) {
             case 'initDatabase':
                 return await initDatabase();
             case 'getPlazaVideos':
-                return await getPlazaVideos(restParams);
+                return await projectPublicQuestionVideos(await getPlazaVideos(restParams));
+            case 'getRecommendedFeed':
+                return await projectPublicQuestionVideos(await recommendation.getRecommendedFeed(event, restParams));
+            case 'reportPlaybackEvents':
+                return await recommendation.reportPlaybackEvents(event, restParams);
+            case 'getWatchHistory':
+                return await projectPublicQuestionVideos(await recommendation.getWatchHistory(event, restParams));
+            case 'clearWatchHistory':
+                return await recommendation.clearWatchHistory(event, restParams);
             case 'getVideoDetail':
-                return await getVideoDetail(restParams);
+                return await projectPublicQuestionVideos(await getVideoDetail(restParams));
+            case 'reportClientError':
+                return await reportClientError(restParams);
+            case 'listClientErrors':
+                return await requireAdmin(restParams, listClientErrors);
             case 'getCoachProfile':
                 return await getCoachProfile(restParams);
+            case 'listQuestions':
+                return await listQuestions(restParams);
+            case 'getQuestion':
+                return await getQuestion(restParams);
+            case 'getCoachQuestions':
+                return await getCoachQuestions(restParams);
+            case 'adminSaveQuestion':
+                return await requireAdmin(restParams, adminSaveQuestion);
+            case 'adminSetVideoQuestions':
+                return await requireAdmin(restParams, adminSetVideoQuestions);
             case 'likeVideo':
                 return await likeVideo(restParams);
             case 'unlikeVideo':
@@ -107,10 +264,20 @@ exports.main = async (event, context) => {
                 return await favoriteVideo(restParams);
             case 'unfavoriteVideo':
                 return await unfavoriteVideo(restParams);
+            case 'getFavoriteVideos':
+                return await projectPublicQuestionVideos(await getFavoriteVideos(restParams));
             case 'getComments':
                 return await getComments(restParams);
-            case 'addComment':
-                return await addComment(restParams);
+            case 'getComment':
+                return await getPublicComment(restParams);
+            case 'addComment': {
+                const auth = await contactPolicy.authenticate(event, params);
+                if (!auth) return { success: false, code: 'SESSION_REQUIRED', error: '请登录后发表评论' };
+                const result = await publicMentions.addComment({ ...restParams, userId: auth.userId,
+                    userName: auth.user.nickname || '用户', userAvatar: auth.user.avatar || '' });
+                if (!result.idempotent) await updateScore(restParams.videoId).catch(() => {});
+                return result;
+            }
             case 'reportComment':
                 return await reportComment(restParams);
             case 'reportVideo':
@@ -119,50 +286,52 @@ exports.main = async (event, context) => {
                 return await claimVideo(restParams);
             case 'getCategories':
                 return await getCategories();
+            case 'getCategoryRankingConfig':
+                return await getCategoryRankingConfig();
+            case 'setCategoryRankingConfig':
+                return await requireAdmin(restParams, setCategoryRankingConfig);
             case 'getCoaches':
                 return await getCoaches();
             case 'getAutoFillConfig':
                 return await getAutoFillConfig();
             case 'setAutoFillConfig':
                 return await requireAdmin(restParams, setAutoFillConfig);
+            case 'getTrackStyleConfig':
+                return await getTrackStyleConfig();
+            case 'setTrackStyleConfig':
+                return await requireAdmin(restParams, setTrackStyleConfig);
+            case 'getAppUpdatePolicy':
+                return await getAppUpdatePolicy(restParams);
+            case 'setAppUpdatePolicy':
+                return await requireAdmin(restParams, setAppUpdatePolicy);
             case 'incrementViewCount':
                 return await incrementViewCount(restParams);
+            case 'adminAddVideo':
             case 'addVideo':
-                return await addVideo(restParams);
+                return await requireAdmin(restParams, addVideo);
+            case 'addQualityCandidate':
+                return await requireAdmin(restParams, addQualityCandidate);
+            case 'getVodUploadSignature':
+                return await requireAdmin(restParams, () => getVodUploadSignature());
             case 'uploadVideo':
-                return await uploadVideo(restParams);
+                return await requireAdmin(restParams, uploadVideo);
             case 'testApplyUpload':
-                return await testApplyUpload(restParams);
+                return await requireAdmin(restParams, testApplyUpload);
             case 'addCoach':
-                return await addCoach(restParams);
+                return await requireAdmin(restParams, addCoach);
             case 'getCoachesByCategory':
                 return await getCoachesByCategory(restParams);
 
             // ===== VOD 元数据查询 =====
             case 'getVodMediaInfo':
                 return await requireAdmin(restParams, getVodMediaInfo);
-            case 'getBillingDashboard':
-                return await requireAdmin(restParams, getBillingDashboard);
-            case 'resolveCoachSource':
-                return await requireAdmin(restParams, resolveCoachSource);
-            case 'reviewVideoQuality':
-                return await requireAdmin(restParams, reviewVideoQuality);
-            case 'reviewVideoQualityBatch':
-                return await requireAdmin(restParams, reviewVideoQualityBatch);
-            case 'applyVideoQualitySuggestion':
-                return await requireAdmin(restParams, applyVideoQualitySuggestion);
-            case 'batchUpdateVideoQuality':
-                return await requireAdmin(restParams, batchUpdateVideoQuality);
-            case 'addQualityCandidate':
-                return await requireAdmin(restParams, addQualityCandidate);
-            case 'adminListQualityCandidates':
-                return await requireAdmin(restParams, adminListQualityCandidates);
 
             // ===== 管理后台接口（需要 adminKey） =====
             case 'adminAuth':
                 return adminAuth(restParams);
             case 'adminListVideos':
                 return await requireAdmin(restParams, adminListVideos);
+            case 'adminUpdateVideo':
             case 'updateVideo':
                 return await requireAdmin(restParams, updateVideo);
             case 'deleteVideo':
@@ -200,18 +369,40 @@ exports.main = async (event, context) => {
         console.error('[VideoPlaza] Error:', error);
         return {
             success: false,
+            code: error.code || 'INTERNAL_ERROR',
             error: error.message || '服务器内部错误',
-            statusCode: 500
+            ...(error.historyEpoch ? { historyEpoch: error.historyEpoch } : {}),
+            ...(error.invalidEventId ? { invalidEventId: error.invalidEventId } : {}),
+            ...(error.sessionId ? { sessionId: error.sessionId } : {}),
+            ...(error.retryable ? { retryable: true } : {})
         };
     }
 };
+
+// Public video paths share one canonical question projection, including retained
+// recommendation/history pages. Never expose disabled or orphaned cached labels.
+async function projectPublicQuestionVideos(result) {
+    if (!result || result.success === false) return result;
+    const projected = { ...result };
+    if (Array.isArray(result.videos)) projected.videos = await contentQuestions.projectPublicVideos(result.videos);
+    if (result.video && typeof result.video === 'object') {
+        [projected.video] = await contentQuestions.projectPublicVideos([result.video]);
+    }
+    if (Array.isArray(result.entries)) {
+        const sources = result.entries.filter(entry => entry && entry.video).map(entry => entry.video);
+        const videos = await contentQuestions.projectPublicVideos(sources);
+        let index = 0;
+        projected.entries = result.entries.map(entry => entry && entry.video ? { ...entry, video: videos[index++] } : entry);
+    }
+    return projected;
+}
 
 // ============================================================
 // 数据库初始化
 // ============================================================
 
 async function initDatabase() {
-    const collections = Object.values(COLLECTIONS);
+    const collections = [...new Set([...Object.values(COLLECTIONS), ...Object.values(RECOMMENDATION_COLLECTIONS)])];
     const results = [];
 
     for (const name of collections) {
@@ -234,6 +425,128 @@ async function initDatabase() {
 // 视频列表
 // ============================================================
 
+function roundScore(value) {
+    return Math.round(value * 10) / 10;
+}
+
+function getVideoCategoryRank(video, categoryMap = {}) {
+    const ranks = [video.categoryId, video.parentCategoryId]
+        .map(id => Number(categoryMap[id]?.sortOrder))
+        .filter(rank => Number.isFinite(rank) && rank > 0);
+    return ranks.length ? Math.min(...ranks) : 99;
+}
+
+function categoryImportanceBoost(video, categoryMap = {}) {
+    const rank = getVideoCategoryRank(video, categoryMap);
+    if (rank <= 1) return 36;
+    if (rank <= 2) return 32;
+    if (rank <= 3) return 28;
+    if (rank <= 5) return 22;
+    if (rank <= 10) return 14;
+    if (rank <= 20) return 8;
+    return 0;
+}
+
+function qualityBoost(video) {
+    const qualityScore = Number(video.qualityReview?.qualityScore);
+    if (!Number.isFinite(qualityScore)) return 0;
+    return Math.min(30, Math.max(0, (qualityScore - 60) * 0.85));
+}
+
+function freshnessBoost(video) {
+    const originalTime = video.sourcePublishTime || video.publishTime;
+    const publishMs = originalTime ? new Date(originalTime).getTime() : 0;
+    const ageDays = publishMs ? Math.max(0, (Date.now() - publishMs) / 86400000) : 30;
+    return Math.max(0, 18 - Math.min(ageDays, 30) * 0.6);
+}
+
+function feedbackBoost(video) {
+    const stats = video.stats || {};
+    const likes = Math.max(0, Number(stats.likes || 0));
+    const favorites = Math.max(0, Number(stats.favorites || 0));
+    const comments = Math.max(0, Number(stats.comments || 0));
+    const views = Math.max(0, Math.min(Number(stats.views || 0), 1000));
+    const raw =
+        Math.log1p(likes) * 4 +
+        Math.log1p(favorites) * 10 +
+        Math.log1p(comments) * 8 +
+        Math.log1p(views) * 1.2;
+    return Math.min(65, raw);
+}
+
+function computeRankingScore(video, categoryMap = {}) {
+    const sourceTrust = Math.min(60, Math.max(0, Number(video.baseWeight ?? 10)) * 0.45);
+    const categoryBoost = categoryImportanceBoost(video, categoryMap);
+    const quality = qualityBoost(video);
+    const freshness = freshnessBoost(video);
+    const feedback = feedbackBoost(video);
+    const relevance = contentRelevanceAdjustment(video);
+    const score = sourceTrust + categoryBoost + quality + freshness + feedback + relevance;
+    const categoryRank = getVideoCategoryRank(video, categoryMap);
+    return {
+        score: roundScore(score),
+        breakdown: {
+            sourceTrust: roundScore(sourceTrust),
+            categoryBoost: roundScore(categoryBoost),
+            categoryRank,
+            qualityBoost: roundScore(quality),
+            freshnessBoost: roundScore(freshness),
+            feedbackBoost: roundScore(feedback),
+            relevanceAdjustment: roundScore(relevance)
+        }
+    };
+}
+
+function computeColdStartScore(video, categoryMap = {}) {
+    return computeRankingScore(video, categoryMap).score;
+}
+
+function contentRelevanceAdjustment(video) {
+    const blob = [
+        video.title || '',
+        video.description || '',
+        ...(video.tags || []),
+        video.categoryId || '',
+        video.parentCategoryId || ''
+    ].join(' ').toLowerCase();
+    const golfTerms = [
+        '高尔夫', '挥杆', '小白球', '球杆', '一号木', '铁杆', '推杆', '短杆', '切杆', '沙坑',
+        '下杆', '上杆', '站位', '握杆', '杆面', '杆头', '球场', 'golf', 'puregolf', 'swing',
+        'putt', 'driver', 'iron', 'wedge', 'bunker', 'open'
+    ];
+    const hasGolfSignal = golfTerms.some(term => blob.includes(term));
+    const isPending = video.categoryId === 'pending_subcategory' || video.parentCategoryId === 'pending_category';
+    if (!hasGolfSignal) return isPending ? -70 : -45;
+    return isPending ? -25 : 0;
+}
+
+async function fetchVideoPool(whereClause, maxCount = 500) {
+    const pageSize = 100;
+    const pool = [];
+    for (let skip = 0; skip < maxCount; skip += pageSize) {
+        const { data } = await db.collection(COLLECTIONS.VIDEOS)
+            .where(whereClause)
+            .orderBy('publishTime', 'desc')
+            .skip(skip)
+            .limit(Math.min(pageSize, maxCount - skip))
+            .get();
+        pool.push(...data);
+        if (data.length < pageSize) break;
+    }
+    return pool;
+}
+
+async function fetchCategoryMap() {
+    const { data: categories } = await db.collection(COLLECTIONS.CATEGORIES)
+        .limit(1000)
+        .get();
+    const map = {};
+    for (const category of categories) {
+        map[category.id] = category;
+    }
+    return map;
+}
+
 async function getPlazaVideos({ categoryId, parentCategoryId, coachId, keyword, sortBy = 'popular', limit = 20, offset = 0, userId }) {
     const whereClause = { isAuthorized: true, deleted: _.neq(true) };
 
@@ -245,31 +558,63 @@ async function getPlazaVideos({ categoryId, parentCategoryId, coachId, keyword, 
     if (coachId) {
         whereClause.coachId = coachId;
     }
-    if (keyword && keyword.trim()) {
-        whereClause.searchText = db.RegExp({
-            regexp: escapeRegExp(keyword.trim()),
-            options: 'i'
-        });
-    }
-
     let query = db.collection(COLLECTIONS.VIDEOS).where(whereClause);
+    let videos;
 
-    let orderField = 'stats.score';
-    let orderDir = 'desc';
-    if (sortBy === 'latest') {
-        orderField = 'publishTime';
-    } else if (sortBy === 'mostFavorited') {
-        orderField = 'stats.favorites';
+    if (keyword && keyword.trim()) {
+        // Question names and enablement are canonical and may have changed since
+        // the video's searchText cache was last written. Search the live projection.
+        const found = await contentQuestions.publicSearchVideos({ keyword, categoryId, parentCategoryId, coachId });
+        const pool = found.videos || [];
+        if (sortBy === 'popular') {
+            const categoryMap = await fetchCategoryMap();
+            for (const video of pool) {
+                const ranking = computeRankingScore(video, categoryMap);
+                video.rankingScore = ranking.score;
+                video.rankingBreakdown = ranking.breakdown;
+            }
+            pool.sort((a, b) => b.rankingScore - a.rankingScore || new Date(b.publishTime || 0) - new Date(a.publishTime || 0));
+        } else if (sortBy === 'mostFavorited') {
+            pool.sort((a, b) => Number(b.stats?.favorites || 0) - Number(a.stats?.favorites || 0) || new Date(b.publishTime || 0) - new Date(a.publishTime || 0));
+        } else {
+            pool.sort((a, b) => new Date(b.publishTime || 0) - new Date(a.publishTime || 0));
+        }
+        const start = Math.max(0, Number(offset) || 0), count = Math.max(1, Math.min(100, Number(limit) || 20));
+        videos = pool.slice(start, start + count);
+    } else if (sortBy === 'popular') {
+        const poolSize = Math.max(100, Math.min(500, Number(offset) + Number(limit) + 80));
+        const [pool, categoryMap] = await Promise.all([
+            fetchVideoPool(whereClause, poolSize),
+            fetchCategoryMap()
+        ]);
+        for (const video of pool) {
+            const ranking = computeRankingScore(video, categoryMap);
+            video.rankingScore = ranking.score;
+            video.rankingBreakdown = ranking.breakdown;
+        }
+        videos = pool.filter(publicVisibility.isPublicVideo)
+            .sort((a, b) => {
+                const scoreDiff = b.rankingScore - a.rankingScore;
+                if (scoreDiff !== 0) return scoreDiff;
+                return new Date(b.publishTime || 0) - new Date(a.publishTime || 0);
+            })
+            .slice(Number(offset), Number(offset) + Number(limit));
+    } else {
+        let orderField = 'publishTime';
+        let orderDir = 'desc';
+        if (sortBy === 'mostFavorited') {
+            orderField = 'stats.favorites';
+        }
+        // Apply visibility before public offsets; hidden rows must neither leak nor create short pages.
+        const visible = [], target = Math.max(0, Number(offset) || 0) + Math.max(1, Math.min(100, Number(limit) || 20));
+        for (let rawOffset = 0; visible.length < target; rawOffset += 100) {
+            const { data } = await query.orderBy(orderField, orderDir).skip(rawOffset).limit(100).get();
+            if (!Array.isArray(data)) throw new Error('视频列表读取失败');
+            visible.push(...data.filter(publicVisibility.isPublicVideo));
+            if (data.length < 100) break;
+        }
+        videos = visible.slice(Math.max(0, Number(offset) || 0), target);
     }
-
-    let dbQuery = query.orderBy(orderField, orderDir);
-    if (sortBy === 'popular') {
-        dbQuery = dbQuery.orderBy('stats.views', 'desc');
-    }
-    const { data: videos } = await dbQuery
-        .skip(offset)
-        .limit(limit)
-        .get();
 
     // 如果用户已登录，附加点赞/收藏状态
     if (userId) {
@@ -291,36 +636,6 @@ async function getPlazaVideos({ categoryId, parentCategoryId, coachId, keyword, 
     return { success: true, videos };
 }
 
-function normalizeQualityStatus(value) {
-    return QUALITY_STATUSES.includes(value) ? value : 'standard';
-}
-
-function normalizeQualityScore(value, fallbackStatus = 'standard') {
-    const n = Number(value);
-    if (Number.isFinite(n)) return Math.max(0, Math.min(100, Math.round(n)));
-    const status = normalizeQualityStatus(fallbackStatus);
-    if (status === 'premium') return 82;
-    if (status === 'hidden') return 25;
-    return 58;
-}
-
-function qualityStatusFromScore(score, fallbackStatus = 'standard') {
-    const normalized = normalizeQualityScore(score, fallbackStatus);
-    if (normalized <= QUALITY_SCORE_THRESHOLDS.hiddenMax) return 'hidden';
-    if (normalized >= QUALITY_SCORE_THRESHOLDS.premiumMin) return 'premium';
-    return 'standard';
-}
-
-function baseWeightForVideo(sourceType, qualityStatus) {
-    if (qualityStatus === 'hidden') return 0;
-    const base = SOURCE_BASE_WEIGHTS[sourceType || 'curated'] || SOURCE_BASE_WEIGHTS.curated;
-    return qualityStatus === 'premium' ? base + 30 : base;
-}
-
-function authForQuality(qualityStatus) {
-    return qualityStatus !== 'hidden';
-}
-
 // ============================================================
 // 视频详情
 // ============================================================
@@ -336,6 +651,9 @@ async function getVideoDetail({ videoId, userId }) {
     }
 
     const video = data[0];
+    if (!publicVisibility.isPublicVideo(video)) {
+        return { success: false, code: 'VIDEO_UNAVAILABLE', error: '该视频已不可用' };
+    }
 
     if (userId) {
         const { data: likeData } = await db.collection(COLLECTIONS.LIKES)
@@ -352,6 +670,68 @@ async function getVideoDetail({ videoId, userId }) {
     }
 
     return { success: true, video };
+}
+
+function clipClientText(value, max) {
+    const text = String(value || '').replace(/\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max) : text;
+}
+
+async function reportClientError(params) {
+    const message = clipClientText(params.message, 300);
+    if (!message) return { success: false, error: '缺少报错内容' };
+    const doc = {
+        createdAt: new Date(),
+        screen: clipClientText(params.screen || 'feed', 40),
+        message,
+        detail: clipClientText(params.detail, 800),
+        videoId: clipClientText(params.videoId, 80),
+        title: clipClientText(params.title, 160),
+        coachId: clipClientText(params.coachId, 80),
+        url: clipClientText(params.url, 400),
+        appVersion: clipClientText(params.appVersion, 40),
+        systemVersion: clipClientText(params.systemVersion, 40),
+        device: clipClientText(params.device, 80),
+        userId: clipClientText(params.userId, 80),
+        source: clipClientText(params.source, 40)
+    };
+    try {
+        await db.collection(COLLECTIONS.CLIENT_ERRORS).add(doc);
+    } catch (error) {
+        const reason = String(error && (error.message || error));
+        if (!/not exist|DATABASE_COLLECTION_NOT_EXIST|ResourceNotFound/i.test(reason)) throw error;
+        await db.createCollection(COLLECTIONS.CLIENT_ERRORS);
+        await db.collection(COLLECTIONS.CLIENT_ERRORS).add(doc);
+    }
+    return { success: true };
+}
+
+async function listClientErrors({ limit = 80 }) {
+    const safeLimit = Math.min(200, Math.max(1, parseInt(limit, 10) || 80));
+    let data = [];
+    try {
+        const result = await db.collection(COLLECTIONS.CLIENT_ERRORS)
+            .orderBy('createdAt', 'desc')
+            .limit(safeLimit)
+            .get();
+        data = result.data || [];
+    } catch (error) {
+        const message = String(error && (error.message || error));
+        if (/not exist|DATABASE_COLLECTION_NOT_EXIST|ResourceNotFound/i.test(message)) {
+            return { success: true, errors: [] };
+        }
+        const result = await db.collection(COLLECTIONS.CLIENT_ERRORS).limit(200).get();
+        data = (result.data || [])
+            .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+            .slice(0, safeLimit);
+    }
+    return {
+        success: true,
+        errors: data.map(item => ({
+            ...item,
+            createdAt: item.createdAt instanceof Date ? item.createdAt.toISOString() : item.createdAt
+        }))
+    };
 }
 
 // ============================================================
@@ -378,7 +758,39 @@ async function getCoachProfile({ coachId }) {
         return { success: false, error: '教练不存在' };
     }
 
-    return { success: true, coach: data[0] };
+    return { success: true, coach: data[0], questions: await coachQuestionSummary(data[0].id) };
+}
+
+// Legacy entry points intentionally delegate to the same canonical relation
+// service as the content workbench. requireAdmin remains the caller's fence.
+function legacyQuestionActor() {
+    return { id: 'legacy-owner', role: 'owner', displayName: '负责人' };
+}
+
+async function listQuestions(params = {}) {
+    const includeDisabled = !!ADMIN_KEY && params.adminKey === ADMIN_KEY && params.enabledOnly !== true;
+    return contentQuestions.publicListQuestions({ includeDisabled });
+}
+
+async function adminSaveQuestion(params) {
+    return contentQuestions.legacySaveQuestion(params, { actor: legacyQuestionActor() });
+}
+
+async function adminSetVideoQuestions(params) {
+    return contentQuestions.legacySetVideoQuestions(params, { actor: legacyQuestionActor() });
+}
+
+async function coachQuestionSummary(coachId) {
+    const result = await contentQuestions.publicCoachQuestions({ coachId });
+    return result.questions || [];
+}
+
+async function getCoachQuestions(params) {
+    return contentQuestions.publicCoachQuestions(params);
+}
+
+async function getQuestion(params) {
+    return contentQuestions.publicGetQuestion(params);
 }
 
 // ============================================================
@@ -481,48 +893,79 @@ async function unfavoriteVideo({ videoId, userId }) {
     return { success: true };
 }
 
+async function getFavoriteVideos({ userId, limit = 20, offset = 0 }) {
+    if (!userId) {
+        return { success: false, error: '未登录' };
+    }
+
+    const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 50));
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    const { data: favorites } = await db.collection(COLLECTIONS.FAVORITES)
+        .where({ userId })
+        .orderBy('createdAt', 'desc')
+        .skip(safeOffset)
+        .limit(safeLimit)
+        .get();
+
+    const videoIds = favorites.map(item => item.videoId).filter(Boolean);
+    if (videoIds.length === 0) {
+        return { success: true, videos: [] };
+    }
+
+    const { data } = await db.collection(COLLECTIONS.VIDEOS)
+        .where({
+            videoId: _.in(videoIds),
+            isAuthorized: true,
+            deleted: _.neq(true)
+        })
+        .limit(videoIds.length)
+        .get();
+
+    const orderMap = new Map(videoIds.map((id, index) => [id, index]));
+    const videos = data.filter(publicVisibility.isPublicVideo)
+        .sort((a, b) => (orderMap.get(a.videoId) ?? 0) - (orderMap.get(b.videoId) ?? 0))
+        .map(video => ({
+            ...video,
+            isFavoritedByMe: true
+        }));
+
+    for (const video of videos) {
+        const { data: likeData } = await db.collection(COLLECTIONS.LIKES)
+            .where({ videoId: video.videoId, userId })
+            .limit(1)
+            .get();
+        video.isLikedByMe = likeData.length > 0;
+    }
+
+    return { success: true, videos };
+}
+
 // ============================================================
 // 评论
 // ============================================================
 
-async function getComments({ videoId, limit = 20, offset = 0 }) {
-    const { data: comments } = await db.collection(COLLECTIONS.COMMENTS)
-        .where({ videoId })
-        .orderBy('createdAt', 'desc')
-        .skip(offset)
-        .limit(limit)
-        .get();
-
-    return { success: true, comments };
+async function getPublicComment({ commentId, videoId }) {
+    const result = await db.collection(COLLECTIONS.COMMENTS).where({ id: String(commentId), videoId: String(videoId) }).limit(1).get();
+    const comment = (result.data || [])[0];
+    const videoResult = await db.collection(COLLECTIONS.VIDEOS).where({ videoId: String(videoId) }).limit(1).get();
+    if (!publicVisibility.isVisibleComment(comment) || !publicVisibility.isPublicVideo((videoResult.data || [])[0])) {
+        return { success: false, code: 'SOURCE_UNAVAILABLE', error: '公开原文已不可用' };
+    }
+    return { success: true, comment };
 }
 
-async function addComment({ videoId, userId, userName, userAvatar, content }) {
-    if (!content || content.trim().length === 0) {
-        return { success: false, error: '评论内容不能为空' };
+async function getComments({ videoId, limit = 20, offset = 0 }) {
+    const videoResult = await db.collection(COLLECTIONS.VIDEOS).where({ videoId: String(videoId) }).limit(1).get();
+    if (!publicVisibility.isPublicVideo((videoResult.data || [])[0])) {
+        return { success: false, code: 'VIDEO_UNAVAILABLE', error: '该视频已不可用' };
     }
-    if (content.length > 200) {
-        return { success: false, error: '评论最多200字' };
-    }
-
-    const commentId = generateUUID();
-    const comment = {
-        id: commentId,
-        videoId,
-        userId,
-        userName: userName || '用户',
-        userAvatar: userAvatar || '',
-        content: content.trim(),
-        createdAt: Date.now()
-    };
-
-    await db.collection(COLLECTIONS.COMMENTS).add(comment);
-
-    await db.collection(COLLECTIONS.VIDEOS)
-        .where({ videoId })
-        .update({ 'stats.comments': _.inc(1) });
-
-    await updateScore(videoId);
-    return { success: true, comment };
+    const { data: comments } = await db.collection(COLLECTIONS.COMMENTS)
+        .where({ videoId, deleted: _.neq(true), status: _.nin(['deleted', 'blocked', 'hidden', 'removed', 'rejected']) })
+        .orderBy('createdAt', 'desc')
+        .skip(Math.max(0, Number(offset) || 0))
+        .limit(Math.min(80, Math.max(1, Number(limit) || 20)))
+        .get();
+    return { success: true, comments: comments.filter(publicVisibility.isVisibleComment) };
 }
 
 // ============================================================
@@ -682,12 +1125,210 @@ async function sendClaimNotification({ videoId, userId, claimType, contactInfo, 
 // 分类
 // ============================================================
 
-async function getCategories() {
-    const { data: categories } = await db.collection(COLLECTIONS.CATEGORIES)
-        .orderBy('sortOrder', 'asc')
-        .get();
+function dedupeCategoriesById(categories) {
+    const seen = new Set();
+    const unique = [];
+    for (const category of categories || []) {
+        const id = category && typeof category.id === 'string' ? category.id.trim() : '';
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        unique.push(category);
+    }
+    return unique;
+}
 
-    return { success: true, categories };
+function clampCategoryRankingConfig(raw = {}) {
+    const num = (v, fallback, min, max) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return fallback;
+        return Math.min(max, Math.max(min, n));
+    };
+    return {
+        manualWeightPct: Math.round(num(raw.manualWeightPct, CATEGORY_RANKING_DEFAULTS.manualWeightPct, 0, 100)),
+        videoCountSaturation: Math.round(num(raw.videoCountSaturation, CATEGORY_RANKING_DEFAULTS.videoCountSaturation, 3, 500)),
+        topParentLimit: Math.round(num(raw.topParentLimit, CATEGORY_RANKING_DEFAULTS.topParentLimit, 0, 100)),
+        topSubcategoryLimit: Math.round(num(raw.topSubcategoryLimit, CATEGORY_RANKING_DEFAULTS.topSubcategoryLimit, 0, 100)),
+        minVideoCount: Math.round(num(raw.minVideoCount, CATEGORY_RANKING_DEFAULTS.minVideoCount, 0, 500)),
+        minScore: Math.round(num(raw.minScore, CATEGORY_RANKING_DEFAULTS.minScore, 0, 100) * 10) / 10,
+    };
+}
+
+async function readCategoryRankingConfig() {
+    try {
+        const { data } = await db.collection(COLLECTIONS.AUTO_FILL).doc(CATEGORY_RANKING_DOC_ID).get();
+        const doc = Array.isArray(data) && data.length ? data[0] : null;
+        return clampCategoryRankingConfig({ ...CATEGORY_RANKING_DEFAULTS, ...(doc || {}) });
+    } catch (e) {
+        return clampCategoryRankingConfig(CATEGORY_RANKING_DEFAULTS);
+    }
+}
+
+async function getCategoryRankingConfig() {
+    return { success: true, config: await readCategoryRankingConfig() };
+}
+
+async function setCategoryRankingConfig(params) {
+    const existing = await readCategoryRankingConfig();
+    const next = clampCategoryRankingConfig({ ...existing, ...params });
+    await db.collection(COLLECTIONS.AUTO_FILL).doc(CATEGORY_RANKING_DOC_ID).set({
+        ...next,
+        updatedAt: new Date(),
+    });
+    return { success: true, config: next };
+}
+
+function categoryManualWeightScore(sortOrder) {
+    const rank = Number(sortOrder);
+    if (!Number.isFinite(rank) || rank <= 0) return 0;
+    if (rank <= 1) return 100;
+    if (rank <= 2) return 88;
+    if (rank <= 3) return 76;
+    if (rank <= 5) return 62;
+    if (rank <= 10) return 42;
+    if (rank <= 20) return 24;
+    if (rank <= 50) return 10;
+    return 0;
+}
+
+function categoryVideoCountScore(videoCount, saturation) {
+    const count = Math.max(0, Number(videoCount) || 0);
+    if (count <= 0) return 0;
+    const k = Math.max(1, Number(saturation) || 30);
+    return Math.min(100, (Math.log1p(count) / Math.log1p(k)) * 100);
+}
+
+function scoreCategoryEntry(category, videoCount, config) {
+    const manualScore = roundScore(categoryManualWeightScore(category.sortOrder));
+    const videoCountScore = roundScore(categoryVideoCountScore(videoCount, config.videoCountSaturation));
+    const manualRatio = config.manualWeightPct / 100;
+    const videoRatio = 1 - manualRatio;
+    const rankingScore = roundScore(manualScore * manualRatio + videoCountScore * videoRatio);
+    return { manualScore, videoCountScore, rankingScore };
+}
+
+async function fetchAllCategoryDocs() {
+    const all = [];
+    const pageSize = 100;
+    for (let offset = 0; offset < 1000; offset += pageSize) {
+        const { data } = await db.collection(COLLECTIONS.CATEGORIES)
+            .orderBy('sortOrder', 'asc')
+            .skip(offset)
+            .limit(pageSize)
+            .get();
+        if (!Array.isArray(data) || data.length === 0) break;
+        all.push(...data);
+        if (data.length < pageSize) break;
+    }
+    return dedupeCategoriesById(all);
+}
+
+async function fetchPublicVideoCountsByCategory(categories) {
+    const parentOf = new Map();
+    for (const c of categories) {
+        if (c && c.id && c.parentId) parentOf.set(c.id, c.parentId);
+    }
+    const counts = new Map();
+    const bump = (id) => {
+        if (!id) return;
+        counts.set(id, (counts.get(id) || 0) + 1);
+    };
+    const pageSize = 500;
+    for (let offset = 0; offset < 10000; offset += pageSize) {
+        let query = db.collection(COLLECTIONS.VIDEOS)
+            .where({ isAuthorized: true, deleted: _.neq(true) });
+        if (typeof query.field === 'function') {
+            query = query.field({
+                categoryId: true,
+                parentCategoryId: true,
+                isAuthorized: true,
+                deleted: true,
+                blocked: true,
+                isBlocked: true,
+                status: true,
+                moderationStatus: true,
+                rightsStatus: true,
+                qualityStatus: true,
+                qualityReview: true,
+                contentMetadata: true,
+            });
+        }
+        const { data } = await query
+            .skip(offset)
+            .limit(pageSize)
+            .get();
+        if (!Array.isArray(data) || data.length === 0) break;
+        for (const video of data) {
+            if (!publicVisibility.isPublicVideo(video)) continue;
+            const childId = typeof video.categoryId === 'string' ? video.categoryId.trim() : '';
+            const explicitParentId = typeof video.parentCategoryId === 'string' ? video.parentCategoryId.trim() : '';
+            const resolvedParentId = explicitParentId || (childId ? (parentOf.get(childId) || '') : '');
+            if (childId) bump(childId);
+            if (resolvedParentId && resolvedParentId !== childId) bump(resolvedParentId);
+        }
+        if (data.length < pageSize) break;
+    }
+    return counts;
+}
+
+function rankCategoryGroup(items, topLimit, config) {
+    const visible = items.filter(c => !c.hiddenInApp);
+    const ranked = visible
+        .filter(c => !c.excludeFromRanking && c.videoCount >= config.minVideoCount && c.rankingScore >= config.minScore)
+        .sort((a, b) =>
+            (b.rankingScore - a.rankingScore) ||
+            (b.videoCount - a.videoCount) ||
+            ((a.sortOrder || 99) - (b.sortOrder || 99)) ||
+            String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN')
+        );
+    ranked.forEach((item, idx) => {
+        item.displayRank = idx + 1;
+        item.inTopStrip = topLimit === 0 || idx < topLimit;
+    });
+    const rankedIds = new Set(ranked.map(x => x.id));
+    for (const item of items) {
+        if (!rankedIds.has(item.id)) {
+            item.displayRank = null;
+            item.inTopStrip = false;
+        }
+    }
+}
+
+async function getCategories() {
+    const [rawCategories, rankingConfig] = await Promise.all([
+        fetchAllCategoryDocs(),
+        readCategoryRankingConfig(),
+    ]);
+    let counts = new Map();
+    try {
+        counts = await fetchPublicVideoCountsByCategory(rawCategories);
+    } catch (e) {
+        console.warn('[VideoPlaza] getCategories video count fallback:', e.message);
+    }
+
+    const enriched = rawCategories.map(cat => {
+        const videoCount = counts.get(cat.id) || 0;
+        const hiddenInApp = Boolean(cat.hiddenInApp);
+        const excludeFromRanking = Boolean(cat.excludeFromRanking);
+        const scores = scoreCategoryEntry(cat, videoCount, rankingConfig);
+        return {
+            ...cat,
+            hiddenInApp,
+            excludeFromRanking,
+            videoCount,
+            manualScore: scores.manualScore,
+            videoCountScore: scores.videoCountScore,
+            rankingScore: scores.rankingScore,
+            displayRank: null,
+            inTopStrip: false,
+        };
+    });
+
+    const parents = enriched.filter(c => !c.parentId || c.parentId === '');
+    const children = enriched.filter(c => c.parentId && c.parentId !== '');
+    rankCategoryGroup(parents, rankingConfig.topParentLimit, rankingConfig);
+    rankCategoryGroup(children, rankingConfig.topSubcategoryLimit, rankingConfig);
+
+    return { success: true, categories: enriched, rankingConfig };
 }
 
 async function getCoaches() {
@@ -772,142 +1413,298 @@ async function setAutoFillConfig(params) {
 }
 
 // ============================================================
+// GolfCam 轨迹颜色/参数云端配置
+// ============================================================
+
+function clampNumber(value, min, max, fallback) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+}
+
+function normalizeHexColor(value, fallback = '#55F3D8') {
+    const raw = String(value || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toUpperCase();
+    if (/^[0-9a-fA-F]{6}$/.test(raw)) return ('#' + raw).toUpperCase();
+    return fallback;
+}
+
+function sanitizeTrackPreset(raw, fallbackIndex) {
+    const fallback = TRACK_STYLE_CONFIG_DEFAULTS.presets[fallbackIndex % TRACK_STYLE_CONFIG_DEFAULTS.presets.length];
+    const source = raw || fallback;
+    const colors = Array.isArray(source.gradientColors) && source.gradientColors.length
+        ? source.gradientColors
+        : fallback.gradientColors;
+    return {
+        name: String(source.name || fallback.name || `颜色 ${fallbackIndex + 1}`).trim(),
+        gradientColors: colors.slice(0, 5).map((c, idx) => normalizeHexColor(c, fallback.gradientColors[idx % fallback.gradientColors.length])),
+        glowBlur: clampNumber(source.glowBlur, 0, 80, fallback.glowBlur),
+        glowAlpha: clampNumber(source.glowAlpha, 0, 1, fallback.glowAlpha),
+        bandAlpha: clampNumber(source.bandAlpha, 0, 1, fallback.bandAlpha),
+    };
+}
+
+function sanitizeTrackStyleConfig(raw) {
+    const source = raw || {};
+    const defaults = TRACK_STYLE_CONFIG_DEFAULTS;
+    const styleSource = source.styleDefaults || {};
+    const tuningSource = source.renderTuning || {};
+    const presetsSource = Array.isArray(source.presets) && source.presets.length ? source.presets : defaults.presets;
+
+    const config = {
+        version: String(source.version || defaults.version),
+        lastUpdated: source.lastUpdated || new Date().toISOString(),
+        defaultPresetName: String(source.defaultPresetName || defaults.defaultPresetName),
+        defaultColorHex: normalizeHexColor(source.defaultColorHex, defaults.defaultColorHex),
+        defaultOpacity: clampNumber(source.defaultOpacity, 0, 1, defaults.defaultOpacity),
+        styleDefaults: {
+            widthPct: clampNumber(styleSource.widthPct, 5, 160, defaults.styleDefaults.widthPct),
+            tailHalfLife: clampNumber(styleSource.tailHalfLife, 5, 100, defaults.styleDefaults.tailHalfLife),
+            speedLevel: clampNumber(styleSource.speedLevel, 0.15, 0.75, defaults.styleDefaults.speedLevel),
+            showDistance: Boolean(styleSource.showDistance ?? defaults.styleDefaults.showDistance),
+            totalDistance: clampNumber(styleSource.totalDistance, 0, 1000, defaults.styleDefaults.totalDistance),
+            distanceUnit: styleSource.distanceUnit === 'meters' ? 'meters' : 'yards',
+        },
+        renderTuning: {
+            showOuterGlow: Boolean(tuningSource.showOuterGlow ?? defaults.renderTuning.showOuterGlow),
+            showBodyBand: Boolean(tuningSource.showBodyBand ?? defaults.renderTuning.showBodyBand),
+            showHighlightCore: Boolean(tuningSource.showHighlightCore ?? defaults.renderTuning.showHighlightCore),
+            bandAlphaMultiplier: clampNumber(tuningSource.bandAlphaMultiplier, 0, 1.4, defaults.renderTuning.bandAlphaMultiplier),
+            bodyAlphaBase: clampNumber(tuningSource.bodyAlphaBase, 0, 0.16, defaults.renderTuning.bodyAlphaBase),
+            bodyAlphaScale: clampNumber(tuningSource.bodyAlphaScale, 0.5, 1.2, defaults.renderTuning.bodyAlphaScale),
+            glowBlurMultiplier: clampNumber(tuningSource.glowBlurMultiplier, 0.25, 1.2, defaults.renderTuning.glowBlurMultiplier),
+            outerGlowMultiplier: clampNumber(tuningSource.outerGlowMultiplier, 0.2, 1.0, defaults.renderTuning.outerGlowMultiplier),
+            fillGlowMultiplier: clampNumber(tuningSource.fillGlowMultiplier, 0.08, 0.45, defaults.renderTuning.fillGlowMultiplier),
+            highlightWidthRatio: clampNumber(tuningSource.highlightWidthRatio, 0.3, 0.85, defaults.renderTuning.highlightWidthRatio),
+            highlightAlphaMax: clampNumber(tuningSource.highlightAlphaMax, 0, 0.9, defaults.renderTuning.highlightAlphaMax),
+            highlightWhiteLiftBase: 0,
+            highlightWhiteLiftScale: 0,
+            highlightStart: clampNumber(tuningSource.highlightStart, 0, 0.9, defaults.renderTuning.highlightStart),
+            highlightEnd: clampNumber(tuningSource.highlightEnd, 0.05, 1, defaults.renderTuning.highlightEnd),
+            highlightPeak: clampNumber(tuningSource.highlightPeak, 0, 1, defaults.renderTuning.highlightPeak),
+            highlightStrength: clampNumber(tuningSource.highlightStrength, 0, 1.6, defaults.renderTuning.highlightStrength),
+            widthTaperPower: clampNumber(tuningSource.widthTaperPower, 0.7, 2.2, defaults.renderTuning.widthTaperPower),
+            apexThinStrength: clampNumber(tuningSource.apexThinStrength, 0, 0.85, defaults.renderTuning.apexThinStrength),
+            apexThinRadius: clampNumber(tuningSource.apexThinRadius, 0.04, 0.35, defaults.renderTuning.apexThinRadius),
+            highlightFalloffPower: clampNumber(tuningSource.highlightFalloffPower, 0.45, 1.8, defaults.renderTuning.highlightFalloffPower),
+        },
+        presets: presetsSource.slice(0, 24).map((preset, index) => sanitizeTrackPreset(preset, index)),
+    };
+
+    if (config.renderTuning.highlightEnd <= config.renderTuning.highlightStart + 0.05) {
+        config.renderTuning.highlightEnd = Math.min(1, config.renderTuning.highlightStart + 0.05);
+    }
+    config.renderTuning.highlightPeak = clampNumber(
+        config.renderTuning.highlightPeak,
+        config.renderTuning.highlightStart,
+        config.renderTuning.highlightEnd,
+        defaults.renderTuning.highlightPeak
+    );
+
+    if (!config.presets.some(preset => preset.name === config.defaultPresetName)) {
+        config.defaultPresetName = config.presets[0]?.name || defaults.defaultPresetName;
+    }
+
+    return config;
+}
+
+async function getTrackStyleConfig() {
+    try {
+        const { data } = await db.collection(COLLECTIONS.TRACK_STYLE_CONFIG).doc(TRACK_STYLE_CONFIG_DOC_ID).get();
+        const doc = Array.isArray(data) && data.length ? data[0] : null;
+        return { success: true, config: sanitizeTrackStyleConfig({ ...TRACK_STYLE_CONFIG_DEFAULTS, ...(doc || {}) }) };
+    } catch (e) {
+        console.warn('[VideoPlaza] getTrackStyleConfig fallback:', e.message);
+        return { success: true, config: sanitizeTrackStyleConfig(TRACK_STYLE_CONFIG_DEFAULTS) };
+    }
+}
+
+async function setTrackStyleConfig(params) {
+    const configPayload = params.config || params;
+    const config = sanitizeTrackStyleConfig({
+        ...TRACK_STYLE_CONFIG_DEFAULTS,
+        ...configPayload,
+        version: configPayload.version || String(Date.now()),
+        lastUpdated: new Date().toISOString(),
+    });
+
+    await db.collection(COLLECTIONS.TRACK_STYLE_CONFIG).doc(TRACK_STYLE_CONFIG_DOC_ID).set({
+        ...config,
+        updatedAt: new Date(),
+    });
+
+    return { success: true, config };
+}
+
+// ============================================================
+// App 版本更新策略（plaza_app_update_config / ios 与 android）
+// ============================================================
+
+function normalizeAppUpdatePlatform(value) {
+    return String(value || '').trim().toLowerCase() === 'android' ? 'android' : 'ios';
+}
+
+function normalizeAppVersion(value, fallback) {
+    const raw = String(value || '').trim();
+    return /^\d+(?:\.\d+){0,3}$/.test(raw) ? raw : fallback;
+}
+
+function compareAppVersions(left, right) {
+    const a = String(left || '').split('.').map(part => parseInt(part, 10) || 0);
+    const b = String(right || '').split('.').map(part => parseInt(part, 10) || 0);
+    const length = Math.max(a.length, b.length);
+    for (let index = 0; index < length; index += 1) {
+        const delta = (a[index] || 0) - (b[index] || 0);
+        if (delta !== 0) return delta < 0 ? -1 : 1;
+    }
+    return 0;
+}
+
+function normalizeAppStoreURL(value, defaults) {
+    const raw = String(value || '').trim();
+    if (!raw) return defaults.storeURL;
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'itms-apps:') {
+            return raw.slice(0, 500);
+        }
+    } catch (e) {
+        /* fall through */
+    }
+    return defaults.storeURL;
+}
+
+function normalizeOptionalISODate(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+}
+
+function sanitizeAppUpdatePolicy(raw, requestedPlatform) {
+    const source = raw || {};
+    const platform = normalizeAppUpdatePlatform(requestedPlatform || source.platform);
+    const defaults = APP_UPDATE_POLICY_DEFAULTS[platform];
+    const latestVersion = normalizeAppVersion(source.latestVersion, defaults.latestVersion);
+    let minimumSupportedVersion = normalizeAppVersion(source.minimumSupportedVersion, defaults.minimumSupportedVersion);
+    if (compareAppVersions(minimumSupportedVersion, latestVersion) > 0) {
+        minimumSupportedVersion = latestVersion;
+    }
+
+    return {
+        enabled: Boolean(source.enabled ?? defaults.enabled),
+        platform,
+        latestVersion,
+        minimumSupportedVersion,
+        title: String(source.title || defaults.title).trim().slice(0, 50),
+        message: String(source.message || defaults.message).trim().slice(0, 300),
+        releaseNotes: String(source.releaseNotes || defaults.releaseNotes).trim().slice(0, 1000),
+        storeURL: normalizeAppStoreURL(source.storeURL, defaults),
+        remindIntervalHours: Math.round(clampNumber(source.remindIntervalHours, 1, 720, defaults.remindIntervalHours)),
+        rolloutPercentage: Math.round(clampNumber(source.rolloutPercentage, 0, 100, defaults.rolloutPercentage)),
+        forceAfter: normalizeOptionalISODate(source.forceAfter),
+        allowLocalAccess: platform === 'android'
+          ? false
+          : Boolean(source.allowLocalAccess ?? defaults.allowLocalAccess),
+        lastUpdated: normalizeOptionalISODate(source.lastUpdated) || defaults.lastUpdated,
+    };
+}
+
+async function getAppUpdatePolicy(params = {}) {
+    const platform = normalizeAppUpdatePlatform(params.platform);
+    const defaults = APP_UPDATE_POLICY_DEFAULTS[platform];
+    try {
+        const { data } = await db.collection(COLLECTIONS.APP_UPDATE_CONFIG)
+            .doc(APP_UPDATE_CONFIG_DOC_IDS[platform]).get();
+        const doc = Array.isArray(data) && data.length ? data[0] : null;
+        return {
+            success: true,
+            policy: sanitizeAppUpdatePolicy({ ...defaults, ...(doc || {}) }, platform),
+        };
+    } catch (e) {
+        // 配置集合未创建或暂时不可用时，客户端拿到安全默认值，不阻塞启动。
+        console.warn('[VideoPlaza] getAppUpdatePolicy fallback:', e.message);
+        return { success: true, policy: sanitizeAppUpdatePolicy(defaults, platform) };
+    }
+}
+
+async function setAppUpdatePolicy(params) {
+    const policyPayload = params.policy || params;
+    const platform = normalizeAppUpdatePlatform(params.platform || policyPayload.platform);
+    const defaults = APP_UPDATE_POLICY_DEFAULTS[platform];
+    const requestedLatest = normalizeAppVersion(policyPayload.latestVersion, '');
+    const requestedMinimum = normalizeAppVersion(policyPayload.minimumSupportedVersion, '');
+    if (!requestedLatest || !requestedMinimum) {
+        return { success: false, error: '版本号格式应为 2.6 或 2.6.1' };
+    }
+    if (compareAppVersions(requestedMinimum, requestedLatest) > 0) {
+        return { success: false, error: '最低支持版本不能高于最新版本' };
+    }
+    if (String(policyPayload.forceAfter || '').trim() && !normalizeOptionalISODate(policyPayload.forceAfter)) {
+        return { success: false, error: '强制升级时间格式无效' };
+    }
+
+    const policy = sanitizeAppUpdatePolicy({
+        ...defaults,
+        ...policyPayload,
+        lastUpdated: new Date().toISOString(),
+    }, platform);
+
+    await db.collection(COLLECTIONS.APP_UPDATE_CONFIG).doc(APP_UPDATE_CONFIG_DOC_IDS[platform]).set({
+        ...policy,
+        updatedAt: new Date(),
+    });
+
+    return { success: true, policy };
+}
+
+// ============================================================
 // 播放计数
 // ============================================================
 
 async function incrementViewCount({ videoId }) {
-    await db.collection(COLLECTIONS.VIDEOS)
-        .where({ videoId })
-        .update({ 'stats.views': _.inc(1) });
-
-    return { success: true };
+    // Legacy calls contain no proof of a displayed frame. Keep the endpoint compatible;
+    // the authenticated/idempotent firstFrame path owns all new view increments.
+    return { success: true, counted: false, reason: 'first_frame_event_required' };
 }
 
 // ============================================================
 // 管理接口：添加视频（你手动调用）
 // ============================================================
 
-async function addVideo(videoData) {
-    if (!videoData.videoId) {
-        videoData.videoId = generateUUID();
+function workbenchMediaRequired() {
+    return {success:false,code:'WORKBENCH_MEDIA_REQUIRED',error:'请通过内容工作台上传、检查素材后发布'};
+}
+
+async function addVideo() {
+    return workbenchMediaRequired();
+}
+
+async function addQualityCandidate(params) {
+    const awemeId = String(params.awemeId || '').trim();
+    if (!/^\d{5,40}$/.test(awemeId)) {
+        return { success: false, code: 'INVALID_SOURCE_ID', error: '缺少有效的来源视频标识' };
     }
-
-    const requiredFields = ['title', 'vodURL'];
-    for (const field of requiredFields) {
-        if (!videoData[field]) {
-            return { success: false, error: `缺少必填字段: ${field}` };
-        }
-    }
-
-    if (videoData.sourceAwemeId) {
-        const { data: dup } = await db.collection(COLLECTIONS.VIDEOS)
-            .where({ sourceAwemeId: videoData.sourceAwemeId }).limit(1).get();
-        if (dup.length > 0) {
-            const d = dup[0];
-            return { success: false, error: `抖音视频已存在：「${d.title}」(${d.deleted ? '已删除' : '在线'})，请勿重复添加` };
-        }
-    }
-
-    if (videoData.vodFileId) {
-        const { data: dup } = await db.collection(COLLECTIONS.VIDEOS)
-            .where({ vodFileId: videoData.vodFileId }).limit(1).get();
-        if (dup.length > 0) {
-            const d = dup[0];
-            return { success: false, error: `VOD FileID 已存在：「${d.title}」(${d.deleted ? '已删除' : '在线'})，请勿重复添加` };
-        }
-    }
-
-    const { data: urlDup } = await db.collection(COLLECTIONS.VIDEOS)
-        .where({ vodURL: videoData.vodURL }).limit(1).get();
-    if (urlDup.length > 0) {
-        const d = urlDup[0];
-        return { success: false, error: `播放地址已存在：「${d.title}」(${d.deleted ? '已删除' : '在线'})，请勿重复添加` };
-    }
-
-    let sourceType = videoData.sourceType || 'curated';
-    if (sourceType === 'curated' && !videoData.categoryId) {
-        return { success: false, error: '精选教练视频必须选择分类' };
-    }
-    if ((sourceType === 'official' || sourceType === 'curated') && !videoData.coachId) {
-        return { success: false, error: '官方合作和精选视频必须关联教练' };
-    }
-
-    let parentCategoryId = '';
-    if (videoData.categoryId) {
-        const { data: catCheck } = await db.collection(COLLECTIONS.CATEGORIES)
-            .where({ id: videoData.categoryId }).limit(1).get();
-        if (catCheck.length === 0) {
-            return { success: false, error: `分类 "${videoData.categoryId}" 不存在，请从分类管理中选择` };
-        }
-        const cat = catCheck[0];
-        parentCategoryId = cat.parentId || '';
-        if (parentCategoryId === '') {
-            return { success: false, error: '请选择二级分类，不能直接使用一级分类' };
-        }
-    }
-
-    let coachTier = null;
-    if (videoData.coachId) {
-        const { data: coachCheck } = await db.collection(COLLECTIONS.COACHES)
-            .where({ id: videoData.coachId }).limit(1).get();
-        if (coachCheck.length === 0) {
-            return { success: false, error: `教练 "${videoData.coachId}" 不存在，请从教练管理中选择` };
-        }
-        coachTier = coachCheck[0].tier || 'curated';
-    }
-
-    if (coachTier === 'official_partner') {
-        sourceType = 'official';
-    } else if (coachTier === 'pending') {
-        sourceType = 'discovered';
-    } else if (sourceType === 'official' && coachTier !== 'official_partner') {
-        return { success: false, error: '只有官方合作教练的视频才能设为"官方"来源' };
-    }
-
-    const coachId = videoData.coachId || '';
-    const coachName = coachId ? await lookupCoachName(coachId) : '';
-
-    const RESERVED_TAGS = ['官方合作', '官方', '精选', '精选教练', '官方合作教练'];
-    const cleanTags = (videoData.tags || []).filter(t => !RESERVED_TAGS.includes(t));
-    const qualityStatus = normalizeQualityStatus(videoData.qualityStatus);
-    const baseWeight = baseWeightForVideo(sourceType, qualityStatus);
-
-    const video = {
-        videoId: videoData.videoId,
-        title: videoData.title,
-        description: videoData.description || '',
-        categoryId: videoData.categoryId || '',
-        parentCategoryId,
-        coachId,
-        tags: cleanTags,
-        coverURL: videoData.coverURL || '',
-        vodURL: videoData.vodURL,
-        vodFileId: videoData.vodFileId || '',
-        sourceAwemeId: videoData.sourceAwemeId || '',
-        duration: videoData.duration || 0,
-        resolution: videoData.resolution || '1080p',
-        publishTime: new Date(),
-        isAuthorized: authForQuality(qualityStatus),
-        sourceType,
-        sourceURL: videoData.sourceURL || '',
-        addedBy: videoData.addedBy || 'manual',
-        addedAt: new Date(),
-        classificationHit: videoData.classificationHit || 'manual',
-        qualityStatus,
-        qualityReview: videoData.qualityReview || null,
-        baseWeight,
-        stats: {
-            likes: 0,
-            favorites: 0,
-            comments: 0,
-            views: 0,
-            score: baseWeight
-        },
-        searchText: buildSearchText(videoData, coachName)
-    };
-
-    await db.collection(COLLECTIONS.VIDEOS).add(video);
-    return { success: true, video };
+    const normalized = contentMetadata.normalizeContentMetadata({
+        sourceAwemeId: awemeId,
+        qualityStatus: 'hidden',
+        qualityReview: params.qualityReview,
+    });
+    // A stable document ID makes the automation retry safe without publishing the candidate.
+    await db.collection(COLLECTIONS.QUALITY_CANDIDATES).doc(`douyin_${awemeId}`).set({
+        awemeId,
+        contentId: normalized.contentId,
+        coachId: String(params.coachId || '').slice(0, 150),
+        coachName: String(params.coachName || '').slice(0, 150),
+        title: String(params.title || '').slice(0, 500),
+        coverURL: String(params.coverURL || '').slice(0, 2000),
+        sourceURL: String(params.sourceURL || `https://www.douyin.com/video/${awemeId}`).slice(0, 2000),
+        qualityReview: normalized.qualityReview,
+        qualityStatus: 'hidden',
+        status: 'rejected',
+        updatedAt: new Date(),
+    });
+    return { success: true, candidateId: `douyin_${awemeId}` };
 }
 
 async function addCoach(coachData) {
@@ -932,7 +1729,6 @@ async function addCoach(coachData) {
         region: coachData.region || '',
         tier,
         douyinId: coachData.douyinId || '',
-        secUid: coachData.secUid || '',
         autoFillEnabled: coachData.autoFillEnabled === false ? false : true,
     };
 
@@ -970,6 +1766,39 @@ async function getCoachesByCategory({ categoryId }) {
 }
 
 // ============================================================
+// VOD 客户端直传签名
+// ============================================================
+
+async function getVodUploadSignature({sourceContext} = {}) {
+    if (!VOD_SECRET_ID || !VOD_SECRET_KEY) {
+        return { success: false, error: '未配置 VOD_SECRET_ID / VOD_SECRET_KEY 环境变量，请在 CloudBase 控制台 -> 云函数 -> 环境变量中设置' };
+    }
+
+    const currentTimeStamp = Math.floor(Date.now() / 1000);
+    const expireTime = currentTimeStamp + 3600;
+    const random = Math.floor(Math.random() * 1000000000);
+    const plainText = [
+        `secretId=${VOD_SECRET_ID}`,
+        `currentTimeStamp=${currentTimeStamp}`,
+        `expireTime=${expireTime}`,
+        `random=${random}`,
+        ...(sourceContext ? [`sourceContext=${encodeURIComponent(sourceContext)}`,'oneTimeValid=1'] : []),
+        ...(process.env.VOD_SUB_APP_ID ? [`vodSubAppId=${encodeURIComponent(process.env.VOD_SUB_APP_ID)}`] : []),
+    ].join('&');
+
+    const signature = crypto.createHmac('sha1', VOD_SECRET_KEY)
+        .update(Buffer.from(plainText, 'utf8'))
+        .digest();
+    const uploadSignature = Buffer.concat([signature, Buffer.from(plainText, 'utf8')]).toString('base64');
+
+    return {
+        success: true,
+        signature: uploadSignature,
+        expireTime,
+    };
+}
+
+// ============================================================
 // 工具函数
 // ============================================================
 
@@ -978,10 +1807,12 @@ async function getCoachesByCategory({ categoryId }) {
 // ============================================================
 
 function buildSearchText(videoData, coachName) {
+    const questionTitles = (videoData.questions || []).map(item => item && item.title).filter(Boolean);
     const parts = [
         videoData.title || '',
         videoData.description || '',
         ...(videoData.tags || []),
+        ...questionTitles,
         coachName || ''
     ];
     return parts.filter(Boolean).join(' ').toLowerCase();
@@ -1050,8 +1881,9 @@ async function uploadCoachImage({ coachId, imageBase64, imageType, fileExt = 'jp
     }
 
     if (!imageUrl) {
-        const envId = process.env.TCB_ENV || 'mygolfswingapp-9g2izywqa8ac3f5b';
-        imageUrl = `https://6d79-${envId}-1259543736.tcb.qcloud.la/${cloudPath}`;
+        const base = process.env.PLAZA_STORAGE_PUBLIC_BASE_URL;
+        if (!base || !/^https:\/\//i.test(base)) return {success:false, error:'云存储未返回可用图片地址，请检查静态资源域名配置'};
+        imageUrl = new URL(cloudPath, base.replace(/\/?$/, '/')).href;
     }
 
     const updateField = imageType === 'avatar' ? 'avatarURL' : 'bannerURL';
@@ -1096,10 +1928,6 @@ async function rebuildSearchIndex() {
 // 工具函数
 // ============================================================
 
-function engagementScore(stats = {}) {
-    return (stats.likes || 0) * 1 + (stats.favorites || 0) * 3 + (stats.comments || 0) * 2;
-}
-
 // finalScore = baseWeight + engagement(likes*1 + favorites*3 + comments*2)
 async function updateScore(videoId) {
     const { data } = await db.collection(COLLECTIONS.VIDEOS)
@@ -1110,7 +1938,7 @@ async function updateScore(videoId) {
     if (data.length > 0) {
         const stats = data[0].stats || {};
         const baseWeight = data[0].baseWeight || 10;
-        const engagement = engagementScore(stats);
+        const engagement = (stats.likes || 0) * 1 + (stats.favorites || 0) * 3 + (stats.comments || 0) * 2;
         const score = baseWeight + engagement;
         await db.collection(COLLECTIONS.VIDEOS)
             .where({ videoId })
@@ -1118,19 +1946,34 @@ async function updateScore(videoId) {
     }
 }
 
-async function sendAdminNotification(subject, htmlContent) {
+async function sendDailyShortfall(day) {
+    const subject='挥呗视频广场 '+day.date+' 采集缺额 '+day.shortfall+' 条';
+    const text=[day.date+' 北京时间 22:00 结算','每日目标 '+(day.goal.douyin+day.goal.youtube)+' 条',
+        '已完成：抖音 '+day.completed.douyin+' 条，YouTube '+day.completed.youtube+' 条',
+        '处理中：抖音 '+day.inFlight.douyin+' 条，YouTube '+day.inFlight.youtube+' 条',
+        '缺额 '+day.shortfall+' 条。次日按原定目标执行。'].join('\n');
+    const result=await sendAdminNotification(subject,undefined,{text,messageId:'<plaza-daily-'+day.date+'@mygolfai.com.cn>'});
+    if(result.sent&&result.accepted)return;
+    const error=new Error('管理通知邮箱未确认接收结算邮件');
+    error.ambiguous=result.ambiguous===true;
+    throw error;
+}
+
+async function sendAdminNotification(subject, htmlContent, textMessage) {
+    if (!mailTransporter) return {sent:false, error:'管理通知邮箱未配置', ambiguous:false};
     try {
         const info = await mailTransporter.sendMail({
-            from: `"挥杯App通知" <${process.env.MAIL_USER || ADMIN_EMAIL}>`,
+            from: `"挥杯App通知" <${process.env.MAIL_USER}>`,
             to: ADMIN_EMAIL,
             subject: subject,
-            html: htmlContent
+            ...(textMessage ? {text:textMessage.text,messageId:textMessage.messageId} : {html:htmlContent})
         });
         console.log('邮件通知已发送:', subject, 'messageId:', info.messageId);
-        return { sent: true, messageId: info.messageId };
+        return { sent: true, messageId: info.messageId, ...(textMessage?{accepted:!!info.accepted?.length}:{}) };
     } catch (e) {
         console.error('邮件发送失败:', e.message, e.code, e.responseCode);
-        return { sent: false, error: e.message, code: e.code, responseCode: e.responseCode };
+        const rejected=Number(e.responseCode)>=400||['EAUTH','EENVELOPE','EDNS','ENOTFOUND','ECONNREFUSED'].includes(e.code);
+        return { sent: false, error: e.message, code: e.code, responseCode: e.responseCode, ...(textMessage?{ambiguous:!rejected}:{}) };
     }
 }
 
@@ -1212,20 +2055,14 @@ function generateUUID() {
 // ============================================================
 
 function adminAuth({ adminKey }) {
-    if (!ADMIN_KEY) {
-        return { success: false, error: '未配置 PLAZA_ADMIN_KEY / ADMIN_KEY 环境变量' };
-    }
-    if (adminKey === ADMIN_KEY) {
+    if (ADMIN_KEY && adminKey === ADMIN_KEY) {
         return { success: true, message: '验证通过' };
     }
     return { success: false, error: '管理密码错误' };
 }
 
 async function requireAdmin(params, fn) {
-    if (!ADMIN_KEY) {
-        return { success: false, error: '未配置 PLAZA_ADMIN_KEY / ADMIN_KEY 环境变量' };
-    }
-    if (params.adminKey !== ADMIN_KEY) {
+    if (!ADMIN_KEY || params.adminKey !== ADMIN_KEY) {
         return { success: false, error: '未授权：管理密码错误' };
     }
     const { adminKey, ...rest } = params;
@@ -1236,20 +2073,58 @@ async function requireAdmin(params, fn) {
 // 管理后台：视频 CRUD
 // ============================================================
 
-async function adminListVideos({ limit = 100, offset = 0, sourceAwemeId, qualityStatus }) {
+async function adminListVideos({ limit = 100, offset = 0, sortBy = 'publishTime' }) {
+    const safeLimit = Math.min(500, Math.max(1, parseInt(limit, 10) || 100));
+    const safeOffset = Math.max(0, parseInt(offset, 10) || 0);
     const whereClause = { deleted: _.neq(true) };
-    if (sourceAwemeId) whereClause.sourceAwemeId = sourceAwemeId;
-    if (qualityStatus) whereClause.qualityStatus = normalizeQualityStatus(qualityStatus);
+    const { total } = await db.collection(COLLECTIONS.VIDEOS).where(whereClause).count();
+    const applyRanking = async (videos) => {
+        const categoryMap = await fetchCategoryMap();
+        for (const video of videos) {
+            const ranking = computeRankingScore(video, categoryMap);
+            video.rankingScore = ranking.score;
+            video.rankingBreakdown = ranking.breakdown;
+        }
+        return videos;
+    };
+
+    if (['score', 'baseWeight', 'qualityScore'].includes(sortBy)) {
+        const { data: allVideos } = await db.collection(COLLECTIONS.VIDEOS)
+            .where(whereClause)
+            .limit(1000)
+            .get();
+        await applyRanking(allVideos);
+        const scoreOf = (video) => {
+            if (sortBy === 'qualityScore') return Number(video.qualityReview?.qualityScore ?? -1);
+            if (sortBy === 'baseWeight') return Number(video.baseWeight ?? 0);
+            return Number(video.rankingScore ?? video.stats?.score ?? video.baseWeight ?? 0);
+        };
+        const rankingOf = (video) => Number(video.rankingScore ?? video.stats?.score ?? video.baseWeight ?? 0);
+        const timeOf = (video) => new Date(video.publishTime || video.addedAt || 0).getTime() || 0;
+        const videos = allVideos
+            .sort((a, b) => {
+                const scoreDiff = scoreOf(b) - scoreOf(a);
+                if (scoreDiff !== 0) return scoreDiff;
+                const rankingDiff = rankingOf(b) - rankingOf(a);
+                if (rankingDiff !== 0) return rankingDiff;
+                return timeOf(b) - timeOf(a);
+            })
+            .slice(safeOffset, safeOffset + safeLimit);
+        return { success: true, videos, total, sortBy };
+    }
+
+    // The management grid reads every row and sorts its own pages. A private
+    // draft has an _id as soon as it is created and may have no publishTime.
+    const scanById = sortBy === 'documentId';
     const { data: videos } = await db.collection(COLLECTIONS.VIDEOS)
         .where(whereClause)
-        .orderBy('publishTime', 'desc')
-        .skip(offset)
-        .limit(limit)
+        .orderBy(scanById ? '_id' : 'publishTime', scanById ? 'asc' : 'desc')
+        .skip(safeOffset)
+        .limit(safeLimit)
         .get();
 
-    const { total } = await db.collection(COLLECTIONS.VIDEOS).where(whereClause).count();
-
-    return { success: true, videos, total };
+    await applyRanking(videos);
+    return { success: true, videos, total, sortBy: scanById ? 'documentId' : 'publishTime' };
 }
 
 async function updateVideo(params) {
@@ -1257,13 +2132,20 @@ async function updateVideo(params) {
     if (!videoId) {
         return { success: false, error: '缺少 videoId' };
     }
+    const {data:guardRows}=await db.collection(COLLECTIONS.VIDEOS).where({videoId}).limit(1).get();
+    if(!guardRows.length)return {success:false,error:'视频不存在'};
+    const original=guardRows[0];
+    const changesMedia=current=>['vodFileId','vodURL','videoURL','playURL'].some(field=>updates[field]!==undefined&&String(updates[field]||'')!==String(current[field]||''));
+    if(changesMedia(original)||!publicVisibility.isPublicVideo(original)&&updates.isAuthorized===true)return workbenchMediaRequired();
 
     const allowedFields = [
         'title', 'description', 'categoryId', 'coachId',
         'tags', 'coverURL', 'vodURL', 'vodFileId', 'duration',
         'resolution', 'isAuthorized', 'publishTime',
         'sourceType', 'sourceURL', 'baseWeight',
-        'qualityStatus', 'qualityReview'
+        'priorityTier', 'featuredUntil', 'addedBy',
+        'qualityStatus', 'qualityReview', 'contentMetadata',
+        'sourcePublishTime', 'rightsStatus', 'rightsEvidence'
     ];
     const updateData = {};
     for (const field of allowedFields) {
@@ -1274,11 +2156,31 @@ async function updateVideo(params) {
 
     if (updateData.tags) {
         const RESERVED_TAGS = ['官方合作', '官方', '精选', '精选教练', '官方合作教练'];
-        updateData.tags = updateData.tags.filter(t => !RESERVED_TAGS.includes(t));
+        updateData.tags = (Array.isArray(updateData.tags) ? updateData.tags : [])
+            .filter(t => typeof t === 'string' && !RESERVED_TAGS.includes(t)).slice(0, 20);
     }
 
     if (Object.keys(updateData).length === 0) {
         return { success: false, error: '没有可更新的字段' };
+    }
+
+    const metadataFields = ['qualityStatus', 'qualityReview', 'contentMetadata', 'sourcePublishTime', 'rightsStatus', 'rightsEvidence'];
+    if (metadataFields.some(field => updates[field] !== undefined)) {
+        const { data: currentRows } = await db.collection(COLLECTIONS.VIDEOS).where({ videoId }).limit(1).get();
+        if (!currentRows.length) return { success: false, error: '视频不存在' };
+        const current = currentRows[0];
+        const normalized = contentMetadata.normalizeContentMetadata({
+            ...current, ...updateData,
+            qualityReview: updates.qualityReview === undefined ? current.qualityReview
+                : updates.qualityReview == null ? {} : { ...current.qualityReview, ...updates.qualityReview },
+            contentMetadata: updates.contentMetadata === undefined ? current.contentMetadata
+                : updates.contentMetadata == null ? {} : { ...current.contentMetadata, ...updates.contentMetadata },
+        });
+        for (const field of metadataFields) if (updates[field] !== undefined) updateData[field] = normalized[field];
+        if (updates.qualityReview !== undefined || updates.qualityStatus !== undefined) {
+            updateData.qualityReview = normalized.qualityReview;
+            updateData.qualityStatus = normalized.qualityStatus;
+        }
     }
 
     if (updateData.categoryId) {
@@ -1304,29 +2206,6 @@ async function updateVideo(params) {
         }
     }
 
-    if (updateData.qualityStatus !== undefined) {
-        updateData.qualityStatus = normalizeQualityStatus(updateData.qualityStatus);
-        const { data: currentVideo } = await db.collection(COLLECTIONS.VIDEOS)
-            .where({ videoId })
-            .limit(1)
-            .get();
-        const current = currentVideo[0] || {};
-        const effectiveSource = updateData.sourceType || current.sourceType || 'curated';
-        updateData.isAuthorized = authForQuality(updateData.qualityStatus);
-        updateData.baseWeight = baseWeightForVideo(effectiveSource, updateData.qualityStatus);
-        updateData['stats.score'] = updateData.baseWeight + engagementScore(current.stats || {});
-    } else if (updateData.sourceType !== undefined) {
-        const { data: currentVideo } = await db.collection(COLLECTIONS.VIDEOS)
-            .where({ videoId })
-            .limit(1)
-            .get();
-        const current = currentVideo[0] || {};
-        const effectiveQuality = normalizeQualityStatus(current.qualityStatus);
-        updateData.baseWeight = baseWeightForVideo(updateData.sourceType, effectiveQuality);
-        updateData.isAuthorized = authForQuality(effectiveQuality);
-        updateData['stats.score'] = updateData.baseWeight + engagementScore(current.stats || {});
-    }
-
     const searchAffectingFields = ['title', 'description', 'tags', 'coachId'];
     if (searchAffectingFields.some(f => updateData[f] !== undefined)) {
         const { data: currentVideo } = await db.collection(COLLECTIONS.VIDEOS)
@@ -1341,11 +2220,29 @@ async function updateVideo(params) {
         }
     }
 
-    const { updated } = await db.collection(COLLECTIONS.VIDEOS)
-        .where({ videoId })
-        .update(updateData);
+    if (updateData.baseWeight !== undefined) {
+        updateData.baseWeight = clampNumber(updateData.baseWeight, 0, 150, 10);
+        const { data: currentVideo } = await db.collection(COLLECTIONS.VIDEOS)
+            .where({ videoId })
+            .limit(1)
+            .get();
+        const stats = currentVideo[0]?.stats || {};
+        const engagement = (stats.likes || 0) * 1 + (stats.favorites || 0) * 3 + (stats.comments || 0) * 2;
+        updateData['stats.score'] = updateData.baseWeight + engagement;
+    }
 
-    return { success: true, updated };
+    return db.runTransaction(async tx=>{
+        const ref=tx.collection(COLLECTIONS.VIDEOS).doc(original._id),response=await ref.get();
+        const current=Array.isArray(response.data)?response.data[0]:response.data;
+        if(!current)return {success:false,error:'视频不存在'};
+        if(changesMedia(current)||!publicVisibility.isPublicVideo(current)&&
+            (updates.isAuthorized===true||publicVisibility.isPublicVideo({...current,...updateData})))return workbenchMediaRequired();
+        if(current.youtubeClassificationStatus && (updateData.categoryId!==undefined && updateData.categoryId!==current.categoryId ||
+            updates.contentMetadata?.reviewStatus==='reviewed'))
+            updateData.youtubeClassificationStatus='manual';
+        const result=await ref.update({...updateData,revision:(Number(current.revision)||0)+1,updatedAt:new Date()});
+        return {success:true,updated:result?.updated??1};
+    });
 }
 
 async function deleteVideo({ videoId }) {
@@ -1360,298 +2257,6 @@ async function deleteVideo({ videoId }) {
     await db.collection(COLLECTIONS.COMMENTS).where({ videoId }).remove();
 
     return { success: true, message: '视频已标记删除，元数据已保留用于去重' };
-}
-
-// ============================================================
-// 管理后台：内容质量治理
-// ============================================================
-
-function stripCodeFence(text) {
-    return String(text || '').replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
-}
-
-function compactCategoryOptions(categories) {
-    return categories
-        .filter(c => c.parentId)
-        .map(c => `${c.id}:${c.name}`)
-        .slice(0, 80)
-        .join('\n');
-}
-
-function heuristicQualityReview(video) {
-    const text = `${video.title || ''} ${video.description || ''}`;
-    const badPatterns = [
-        /直播(预告|的视频|答疑|回放)?/, /烧烤|喝酒|打枪|射击|聚会|娱乐/,
-        /防晒|面罩|帽子|好物|上新|橱窗|同款|购买|搭配/,
-        /音乐|弹唱|配色|帅气|小姐姐/
-    ];
-    const teachingPatterns = [
-        /挥杆|上杆|下杆|击球|切杆|推杆|铁杆|木杆|一号木|球位|坡度|重心|旋转|释放|练习|训练|纠正|分析|教学|技巧|方法|错误|问题/
-    ];
-    const compact = text.replace(/#[^\s#]+/g, '').trim();
-    const bad = badPatterns.some(r => r.test(text));
-    const teaching = teachingPatterns.some(r => r.test(text));
-    const tooShort = compact.length < 12;
-
-    let qualityScore = 58;
-    let qualityStatus = 'standard';
-    let confidence = 0.62;
-    let reason = '高尔夫相关内容，可正常展示。';
-    if (bad || (tooShort && !teaching)) {
-        qualityScore = bad ? 20 : 35;
-        qualityStatus = qualityStatusFromScore(qualityScore, 'hidden');
-        confidence = bad ? 0.86 : 0.68;
-        reason = bad ? '偏生活、直播、带货或娱乐，不适合作为练球教学视频。' : '标题/描述信息不足，暂时无法判断教学价值。';
-    } else if (teaching) {
-        qualityScore = /分析|纠正|练习|训练|方法|技巧|问题|错误|处理/.test(text) ? 78 : 62;
-        qualityStatus = qualityStatusFromScore(qualityScore, 'standard');
-        confidence = qualityStatus === 'premium' ? 0.78 : 0.7;
-        reason = qualityStatus === 'premium' ? '包含明确技术点或练习方法。' : '有高尔夫教学相关信息。';
-    }
-
-    return {
-        qualityStatus,
-        qualityScore,
-        thresholds: QUALITY_SCORE_THRESHOLDS,
-        confidence,
-        reason,
-        suggestedCategoryId: video.categoryId || '',
-        suggestedTitle: video.title || '',
-        suggestedTags: Array.isArray(video.tags) ? video.tags.slice(0, 3) : [],
-        source: 'heuristic',
-        reviewedAt: new Date().toISOString(),
-        raw: null
-    };
-}
-
-function callQualityLLM(video, categories) {
-    return new Promise((resolve) => {
-        if (!LLM_API_KEY) return resolve(null);
-        const prompt = `你是高尔夫教学内容审核助手。请按“教学价值优先”评估视频质量。
-
-质量定义：
-- 75-100 premium：明确讲技术点、挥杆分析、错误纠正、练球方法、球杆/球位处理，可直接帮助用户练球。
-- 40-74 standard：高尔夫相关但教学价值一般，描述可理解，能合理归类。
-- 0-39 hidden：生活闲聊、直播预告/直播切片无主题、带货/防晒/配色等非训练内容、标题过短无法判断、分类只能硬凑。
-
-视频：
-标题：${video.title || ''}
-描述：${video.description || ''}
-当前分类：${video.categoryId || '无'}
-当前标签：${(video.tags || []).join(',') || '无'}
-
-可选二级分类：
-${compactCategoryOptions(categories)}
-
-只返回 JSON，不要解释：
-{"qualityScore":0,"qualityStatus":"premium|standard|hidden","confidence":0.0,"reason":"20字内原因","suggestedCategoryId":"分类id或空","suggestedTitle":"建议标题或原标题","suggestedTags":["最多3个标签"]}`;
-
-        const payload = JSON.stringify({
-            model: LLM_MODEL,
-            messages: [{ role: 'user', content: prompt }],
-            temperature: 0.1,
-            max_tokens: 800,
-        });
-        const url = new URL(LLM_API_URL);
-        const req = https.request({
-            hostname: url.hostname,
-            path: url.pathname + url.search,
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Content-Length': Buffer.byteLength(payload),
-                'x-api-key': LLM_API_KEY,
-                'anthropic-version': '2023-06-01'
-            },
-            timeout: 30000
-        }, res => {
-            let data = '';
-            res.on('data', chunk => { data += chunk; });
-            res.on('end', () => {
-                try {
-                    const json = JSON.parse(data);
-                    const textItem = (json.content || []).find(item => item.type === 'text');
-                    if (!textItem) return resolve(null);
-                    const parsed = JSON.parse(stripCodeFence(textItem.text));
-                    const qualityScore = normalizeQualityScore(parsed.qualityScore, parsed.qualityStatus);
-                    resolve({
-                        qualityStatus: qualityStatusFromScore(qualityScore, parsed.qualityStatus),
-                        qualityScore,
-                        thresholds: QUALITY_SCORE_THRESHOLDS,
-                        confidence: Math.max(0, Math.min(1, Number(parsed.confidence) || 0)),
-                        reason: String(parsed.reason || '').slice(0, 80),
-                        suggestedCategoryId: String(parsed.suggestedCategoryId || ''),
-                        suggestedTitle: String(parsed.suggestedTitle || video.title || '').slice(0, 140),
-                        suggestedTags: Array.isArray(parsed.suggestedTags) ? parsed.suggestedTags.slice(0, 3).map(String) : [],
-                        source: 'llm',
-                        reviewedAt: new Date().toISOString(),
-                        raw: parsed
-                    });
-                } catch (e) {
-                    console.warn('quality llm parse failed', e.message, data.slice(0, 200));
-                    resolve(null);
-                }
-            });
-        });
-        req.on('error', () => resolve(null));
-        req.on('timeout', () => { req.destroy(); resolve(null); });
-        req.write(payload);
-        req.end();
-    });
-}
-
-async function buildQualityReview(video) {
-    const { data: categories } = await db.collection(COLLECTIONS.CATEGORIES).limit(1000).get();
-    const review = await callQualityLLM(video, categories) || heuristicQualityReview(video);
-    if (review.suggestedCategoryId) {
-        const valid = categories.some(c => c.id === review.suggestedCategoryId && c.parentId);
-        if (!valid) review.suggestedCategoryId = video.categoryId || '';
-    }
-    if (!review.reason) review.reason = heuristicQualityReview(video).reason;
-    if (!review.suggestedTitle) review.suggestedTitle = video.title || '';
-    if (!Array.isArray(review.suggestedTags)) review.suggestedTags = Array.isArray(video.tags) ? video.tags.slice(0, 3) : [];
-    review.qualityScore = normalizeQualityScore(review.qualityScore, review.qualityStatus);
-    review.thresholds = review.thresholds || QUALITY_SCORE_THRESHOLDS;
-    review.qualityStatus = qualityStatusFromScore(review.qualityScore, review.qualityStatus);
-    return review;
-}
-
-async function reviewVideoQuality({ videoId, dryRun = true }) {
-    if (!videoId) return { success: false, error: '缺少 videoId' };
-    const { data } = await db.collection(COLLECTIONS.VIDEOS).where({ videoId }).limit(1).get();
-    if (!data.length) return { success: false, error: '视频不存在' };
-    const review = await buildQualityReview(data[0]);
-    if (!dryRun) {
-        await db.collection(COLLECTIONS.VIDEOS).where({ videoId }).update({
-            qualityReview: review,
-            qualityReviewUpdatedAt: new Date(),
-        });
-    }
-    return { success: true, videoId, review };
-}
-
-async function reviewVideoQualityBatch({ limit = 20, offset = 0, onlyNeedsReview = false }) {
-    limit = Math.max(1, Math.min(50, parseInt(limit, 10) || 20));
-    offset = Math.max(0, parseInt(offset, 10) || 0);
-    const { data: videos } = await db.collection(COLLECTIONS.VIDEOS)
-        .where({ deleted: _.neq(true) })
-        .orderBy('publishTime', 'desc')
-        .skip(offset)
-        .limit(limit)
-        .get();
-    const results = [];
-    for (const video of videos) {
-        if (onlyNeedsReview && video.qualityReview && video.qualityStatus) continue;
-        const review = await buildQualityReview(video);
-        await db.collection(COLLECTIONS.VIDEOS).where({ videoId: video.videoId }).update({
-            qualityReview: review,
-            qualityStatus: normalizeQualityStatus(video.qualityStatus),
-            qualityReviewUpdatedAt: new Date(),
-        });
-        results.push({ videoId: video.videoId, title: video.title, currentQualityStatus: normalizeQualityStatus(video.qualityStatus), review });
-    }
-    return { success: true, reviewed: results.length, results };
-}
-
-async function applyVideoQualitySuggestion({ videoId, applyText = true, applyCategory = true, applyTags = true }) {
-    if (!videoId) return { success: false, error: '缺少 videoId' };
-    const { data } = await db.collection(COLLECTIONS.VIDEOS).where({ videoId }).limit(1).get();
-    if (!data.length) return { success: false, error: '视频不存在' };
-    const video = data[0];
-    const review = video.qualityReview || await buildQualityReview(video);
-    const qualityStatus = normalizeQualityStatus(review.qualityStatus);
-    const baseWeight = baseWeightForVideo(video.sourceType, qualityStatus);
-    const updates = {
-        qualityStatus,
-        qualityReview: review,
-        isAuthorized: authForQuality(qualityStatus),
-        baseWeight,
-        'stats.score': baseWeight + engagementScore(video.stats || {}),
-        qualityAppliedAt: new Date(),
-    };
-    if (applyText && review.suggestedTitle) updates.title = review.suggestedTitle;
-    if (applyCategory && review.suggestedCategoryId) {
-        const { data: catCheck } = await db.collection(COLLECTIONS.CATEGORIES).where({ id: review.suggestedCategoryId }).limit(1).get();
-        if (catCheck.length && catCheck[0].parentId) {
-            updates.categoryId = review.suggestedCategoryId;
-            updates.parentCategoryId = catCheck[0].parentId;
-        }
-    }
-    if (applyTags && Array.isArray(review.suggestedTags)) updates.tags = review.suggestedTags.slice(0, 3);
-    const coachName = await lookupCoachName(video.coachId);
-    updates.searchText = buildSearchText({ ...video, ...updates }, coachName);
-    await db.collection(COLLECTIONS.VIDEOS).where({ videoId }).update(updates);
-    return { success: true, videoId, updates };
-}
-
-async function batchUpdateVideoQuality({ videoIds, qualityStatus }) {
-    if (!Array.isArray(videoIds) || videoIds.length === 0) return { success: false, error: '缺少 videoIds 数组' };
-    qualityStatus = normalizeQualityStatus(qualityStatus);
-    let updated = 0;
-    for (const videoId of videoIds) {
-        const { data } = await db.collection(COLLECTIONS.VIDEOS).where({ videoId }).limit(1).get();
-        if (!data.length) continue;
-        const video = data[0];
-        const baseWeight = baseWeightForVideo(video.sourceType, qualityStatus);
-        await db.collection(COLLECTIONS.VIDEOS).where({ videoId }).update({
-            qualityStatus,
-            isAuthorized: authForQuality(qualityStatus),
-            baseWeight,
-            'stats.score': baseWeight + engagementScore(video.stats || {}),
-            qualityManualUpdatedAt: new Date(),
-        });
-        updated++;
-    }
-    return { success: true, updated };
-}
-
-async function addQualityCandidate(candidate) {
-    const awemeId = candidate.awemeId || candidate.sourceAwemeId;
-    if (!awemeId) return { success: false, error: '缺少 awemeId' };
-    try {
-        await db.createCollection(COLLECTIONS.QUALITY_CANDIDATES);
-    } catch (e) {
-        if (e.code !== 'DATABASE_COLLECTION_EXIST') {
-            console.warn('create quality candidates collection failed', e.message);
-        }
-    }
-    const { data: dup } = await db.collection(COLLECTIONS.QUALITY_CANDIDATES)
-        .where({ awemeId }).limit(1).get();
-    const doc = {
-        awemeId,
-        coachId: candidate.coachId || '',
-        coachName: candidate.coachName || '',
-        title: candidate.title || '',
-        coverURL: candidate.coverURL || '',
-        sourceURL: candidate.sourceURL || '',
-        qualityReview: candidate.qualityReview || null,
-        status: candidate.status || 'rejected',
-        updatedAt: new Date(),
-    };
-    if (dup.length) {
-        await db.collection(COLLECTIONS.QUALITY_CANDIDATES).where({ awemeId }).update(doc);
-        return { success: true, updated: true };
-    }
-    await db.collection(COLLECTIONS.QUALITY_CANDIDATES).add({ ...doc, createdAt: new Date() });
-    return { success: true, candidate: doc };
-}
-
-async function adminListQualityCandidates({ limit = 100, offset = 0 }) {
-    limit = Math.max(1, Math.min(200, parseInt(limit, 10) || 100));
-    offset = Math.max(0, parseInt(offset, 10) || 0);
-    try {
-        const { data: candidates } = await db.collection(COLLECTIONS.QUALITY_CANDIDATES)
-            .orderBy('createdAt', 'desc')
-            .skip(offset)
-            .limit(limit)
-            .get();
-        return { success: true, candidates };
-    } catch (e) {
-        if (e.code === 'DATABASE_COLLECTION_NOT_EXIST' || String(e.message || '').includes('Db or Table not exist')) {
-            return { success: true, candidates: [] };
-        }
-        throw e;
-    }
 }
 
 // ============================================================
@@ -1673,7 +2278,7 @@ async function updateCoach(params) {
         return { success: false, error: '缺少 coachId' };
     }
 
-    const allowedFields = ['name', 'avatarURL', 'certification', 'bio', 'externalLinks', 'bannerURL', 'badges', 'region', 'tier', 'douyinId', 'secUid', 'autoFillEnabled'];
+    const allowedFields = ['name', 'avatarURL', 'certification', 'bio', 'externalLinks', 'bannerURL', 'badges', 'region', 'tier', 'douyinId', 'autoFillEnabled'];
     const updateData = {};
     for (const field of allowedFields) {
         if (updates[field] !== undefined) {
@@ -1696,11 +2301,26 @@ async function updateCoach(params) {
         return { success: false, error: '没有可更新的字段' };
     }
 
-    const { updated } = await db.collection(COLLECTIONS.COACHES)
-        .where({ id: coachId })
-        .update(updateData);
-
-    return { success: true, updated };
+    return db.runTransaction(async tx => {
+        const coaches = tx.collection(COLLECTIONS.COACHES);
+        const { data } = await coaches.where({ id: coachId }).limit(2).get();
+        if (data.length !== 1) return { success: false, error: '未找到唯一的教练资料，请刷新列表' };
+        const current = data[0];
+        const revision = Number(current.revision) || 0;
+        const conflict = { success: false, code: 'EDIT_CONFLICT', error: '教练资料已更新，请刷新后再保存' };
+        if (params.expectedRevision !== undefined && params.expectedRevision !== revision) return conflict;
+        if (updateData.externalLinks !== undefined) {
+            if (!Array.isArray(updateData.externalLinks)) return { success: false, error: '平台链接格式无效' };
+            // Older forms send their entire cached link list without a revision.
+            const channelId = current.youtubeHandleResolution?.channelId;
+            const verifiedUrl = channelId && 'https://www.youtube.com/channel/' + channelId;
+            const matches = link => link?.platform === 'youtube' && link.url === verifiedUrl;
+            if (params.expectedRevision === undefined && verifiedUrl &&
+                current.externalLinks?.some(matches) && !updateData.externalLinks.some(matches)) return conflict;
+        }
+        await coaches.doc(current._id).update({ ...updateData, revision: revision + 1 });
+        return { success: true, updated: 1 };
+    });
 }
 
 async function deleteCoach({ coachId }) {
@@ -1724,29 +2344,40 @@ async function deleteCoach({ coachId }) {
 // 管理后台：分类 CRUD
 // ============================================================
 
-async function addCategory({ id, name, icon, sortOrder, parentId, description }) {
-    if (!id || !name) {
+async function addCategory({ id, name, icon, sortOrder, parentId, description, hiddenInApp = false, excludeFromRanking = false }) {
+    const normalizedId = typeof id === 'string' ? id.trim() : '';
+    const normalizedName = typeof name === 'string' ? name.trim() : '';
+    const normalizedParentId = typeof parentId === 'string' ? parentId.trim() : '';
+    if (!normalizedId || !normalizedName) {
         return { success: false, error: '缺少 id 或 name' };
     }
 
-    if (parentId) {
+    const { data: existing } = await db.collection(COLLECTIONS.CATEGORIES)
+        .where({ id: normalizedId }).limit(1).get();
+    if (existing.length > 0) {
+        return { success: false, error: `分类 ID "${normalizedId}" 已存在` };
+    }
+
+    if (normalizedParentId) {
         const { data: parentCheck } = await db.collection(COLLECTIONS.CATEGORIES)
-            .where({ id: parentId }).limit(1).get();
+            .where({ id: normalizedParentId }).limit(1).get();
         if (parentCheck.length === 0) {
-            return { success: false, error: `父分类 "${parentId}" 不存在` };
+            return { success: false, error: `父分类 "${normalizedParentId}" 不存在` };
         }
         if (parentCheck[0].parentId && parentCheck[0].parentId !== '') {
-            return { success: false, error: `"${parentId}" 是二级分类，不能在其下创建子分类` };
+            return { success: false, error: `"${normalizedParentId}" 是二级分类，不能在其下创建子分类` };
         }
     }
 
     const category = {
-        id,
-        name,
+        id: normalizedId,
+        name: normalizedName,
         icon: icon || 'figure.golf',
         sortOrder: sortOrder || 99,
-        parentId: parentId || '',
-        description: description || ''
+        parentId: normalizedParentId,
+        description: description || '',
+        hiddenInApp: Boolean(hiddenInApp),
+        excludeFromRanking: Boolean(excludeFromRanking),
     };
 
     await db.collection(COLLECTIONS.CATEGORIES).add(category);
@@ -1759,11 +2390,13 @@ async function updateCategory(params) {
         return { success: false, error: '缺少 categoryId' };
     }
 
-    const allowedFields = ['name', 'icon', 'sortOrder', 'parentId', 'description'];
+    const allowedFields = ['name', 'icon', 'sortOrder', 'parentId', 'description', 'hiddenInApp', 'excludeFromRanking'];
     const updateData = {};
     for (const field of allowedFields) {
         if (updates[field] !== undefined) {
-            updateData[field] = updates[field];
+            updateData[field] = (field === 'hiddenInApp' || field === 'excludeFromRanking')
+                ? Boolean(updates[field])
+                : updates[field];
         }
     }
 
@@ -1822,7 +2455,7 @@ async function deleteCategory({ categoryId }) {
 // VOD 元数据查询（通过腾讯云 VOD DescribeMediaInfos API）
 // ============================================================
 
-async function getVodMediaInfo({ fileId }) {
+async function getVodMediaInfo({ fileId, preferOriginal = false }) {
     if (!fileId) {
         return { success: false, error: '缺少 fileId' };
     }
@@ -1839,6 +2472,7 @@ async function getVodMediaInfo({ fileId }) {
 
     const payload = JSON.stringify({
         FileIds: [fileId],
+        ...(process.env.VOD_SUB_APP_ID ? {SubAppId:Number(process.env.VOD_SUB_APP_ID)} : {}),
         Filters: ['basicInfo', 'metaData', 'transcodeInfo']
     });
 
@@ -1905,9 +2539,9 @@ async function getVodMediaInfo({ fileId }) {
                     let vodURL = basicInfo.MediaUrl || '';
                     const transcodeSet = transcodeInfo.TranscodeSet || [];
                     const hd = transcodeSet.find(t => t.Height >= 1080 || t.Width >= 1080);
-                    if (hd && hd.Url) {
+                    if (!preferOriginal && hd && hd.Url) {
                         vodURL = hd.Url;
-                    } else if (transcodeSet.length > 0 && transcodeSet[0].Url) {
+                    } else if (!preferOriginal && transcodeSet.length > 0 && transcodeSet[0].Url) {
                         vodURL = transcodeSet[0].Url;
                     }
 
@@ -1923,12 +2557,13 @@ async function getVodMediaInfo({ fileId }) {
                         mediaInfo: {
                             coverURL: basicInfo.CoverUrl || '',
                             vodURL,
-                            duration: Math.round(metaData.Duration || 0),
+                            duration: preferOriginal ? Number(metaData.Duration) || 0 : Math.round(metaData.Duration || 0),
                             width: metaData.Width || 0,
                             height: height,
                             resolution,
                             title: basicInfo.Name || '',
-                            size: basicInfo.Size || 0
+                            size: metaData.Size || basicInfo.Size || 0,
+                            ...(preferOriginal ? {sourceContext:basicInfo.SourceInfo?.SourceContext || ''} : {})
                         }
                     });
                 } catch (e) {
@@ -1998,7 +2633,7 @@ async function vodRequest(action, params) {
                 'X-TC-Action': action,
                 'X-TC-Timestamp': timestamp.toString(),
                 'X-TC-Version': version,
-                'X-TC-Region': VOD_REGION
+                'X-TC-Region': 'ap-guangzhou'
             }
         };
         
@@ -2029,402 +2664,6 @@ async function vodRequest(action, params) {
         req.write(payload);
         req.end();
     });
-}
-
-// ============================================================
-// Billing + source resolver helpers
-// ============================================================
-
-function hmacSha256(key, msg, encoding) {
-    return crypto.createHmac('sha256', key).update(msg).digest(encoding);
-}
-
-async function tencentRequest({ service, host, version, region = '', action, params = {}, secretId = TENCENT_SECRET_ID, secretKey = TENCENT_SECRET_KEY }) {
-    if (!secretId || !secretKey) {
-        return { success: false, error: '未配置腾讯云密钥环境变量 TENCENT_SECRET_ID / TENCENT_SECRET_KEY（或 VOD_SECRET_ID / VOD_SECRET_KEY）', code: 'MISSING_SECRET' };
-    }
-
-    const timestamp = Math.floor(Date.now() / 1000);
-    const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
-    const payload = JSON.stringify(params || {});
-    const hashedPayload = crypto.createHash('sha256').update(payload).digest('hex');
-    const canonicalRequest = `POST\n/\n\ncontent-type:application/json; charset=utf-8\nhost:${host}\n\ncontent-type;host\n${hashedPayload}`;
-    const credentialScope = `${date}/${service}/tc3_request`;
-    const stringToSign = `TC3-HMAC-SHA256\n${timestamp}\n${credentialScope}\n${crypto.createHash('sha256').update(canonicalRequest).digest('hex')}`;
-    const secretDate = hmacSha256(Buffer.from('TC3' + secretKey), date);
-    const secretService = hmacSha256(secretDate, service);
-    const secretSigning = hmacSha256(secretService, 'tc3_request');
-    const signature = hmacSha256(secretSigning, stringToSign, 'hex');
-    const authorization = `TC3-HMAC-SHA256 Credential=${secretId}/${credentialScope}, SignedHeaders=content-type;host, Signature=${signature}`;
-
-    return new Promise((resolve) => {
-        const headers = {
-            Authorization: authorization,
-            'Content-Type': 'application/json; charset=utf-8',
-            Host: host,
-            'X-TC-Action': action,
-            'X-TC-Timestamp': timestamp.toString(),
-            'X-TC-Version': version,
-        };
-        if (region) headers['X-TC-Region'] = region;
-
-        const req = https.request({ hostname: host, port: 443, path: '/', method: 'POST', headers }, (res) => {
-            let data = '';
-            res.on('data', chunk => { data += chunk; });
-            res.on('end', () => {
-                try {
-                    const json = JSON.parse(data);
-                    const response = json.Response || json;
-                    if (response.Error) {
-                        resolve({
-                            success: false,
-                            error: response.Error.Message || '腾讯云接口返回错误',
-                            code: response.Error.Code,
-                            requestId: response.RequestId,
-                            raw: response,
-                        });
-                        return;
-                    }
-                    resolve({ success: true, ...response, raw: response });
-                } catch (e) {
-                    resolve({ success: false, error: '解析腾讯云响应失败: ' + e.message, raw: data });
-                }
-            });
-        });
-        req.on('error', e => resolve({ success: false, error: '腾讯云 API 请求失败: ' + e.message }));
-        req.write(payload);
-        req.end();
-    });
-}
-
-function pad2(n) {
-    return String(n).padStart(2, '0');
-}
-
-function currentMonth() {
-    const d = new Date();
-    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
-}
-
-function monthDateRange(month) {
-    const [year, monthNum] = month.split('-').map(Number);
-    const start = new Date(Date.UTC(year, monthNum - 1, 1, 0, 0, 0));
-    const end = new Date(Date.UTC(year, monthNum, 0, 23, 59, 59));
-    return {
-        month,
-        beginMonth: month,
-        endMonth: month,
-        beginTime: start.toISOString().replace(/\.\d{3}Z$/, 'Z'),
-        endTime: end.toISOString().replace(/\.\d{3}Z$/, 'Z'),
-    };
-}
-
-function numberFrom(value) {
-    if (value == null || value === '') return null;
-    const n = Number(String(value).replace(/,/g, ''));
-    return Number.isFinite(n) ? n : null;
-}
-
-function moneyMetric(amount, raw) {
-    return { amount: amount == null ? null : Number(amount), currency: 'CNY', raw };
-}
-
-function usageMetric(value, unit, raw) {
-    return { value: value == null ? null : Number(value), unit: unit || '', raw };
-}
-
-function findFirstNumber(obj, keys) {
-    if (!obj || typeof obj !== 'object') return null;
-    for (const key of keys) {
-        const n = numberFrom(obj[key]);
-        if (n != null) return n;
-    }
-    return null;
-}
-
-function collectNumbers(obj, keys, out = []) {
-    if (!obj || typeof obj !== 'object') return out;
-    for (const [key, value] of Object.entries(obj)) {
-        if (keys.includes(key)) {
-            const n = numberFrom(value);
-            if (n != null) out.push(n);
-        }
-        if (value && typeof value === 'object') collectNumbers(value, keys, out);
-    }
-    return out;
-}
-
-function billingItems(resp) {
-    return resp?.Data || resp?.DetailSet || resp?.SummaryOverview || resp?.Items || resp?.List || [];
-}
-
-function parseBilling(resp) {
-    const items = Array.isArray(billingItems(resp)) ? billingItems(resp) : [];
-    let total = 0;
-    let vodCost = 0;
-    let vodRaw = null;
-    for (const item of items) {
-        const amount = findFirstNumber(item, ['RealTotalCost', 'RealCost', 'CashPayAmount', 'TotalCost', 'Cost']);
-        if (amount != null) total += amount;
-        const productName = String(item.BusinessCodeName || item.ProductName || item.ProductCodeName || item.Name || '');
-        const productCode = String(item.BusinessCode || item.ProductCode || '');
-        if (/云点播|视频点播|VOD|Video on Demand/i.test(productName + ' ' + productCode)) {
-            if (amount != null) vodCost += amount;
-            vodRaw = item;
-        }
-    }
-    return { totalCost: total || findFirstNumber(resp, ['RealTotalCost', 'RealCost', 'TotalCost']), vodCost: vodCost || null, vodRaw, rawItems: items };
-}
-
-function parseBalance(resp) {
-    const amount = findFirstNumber(resp, ['Balance', 'RealBalance', 'CashAccountBalance', 'CashBalance', 'CreditBalance']);
-    return moneyMetric(amount, resp.raw || resp);
-}
-
-function parseStorage(resp) {
-    const series = resp?.Data || resp?.StorageDataSet || resp?.StorageStatDataSet || [];
-    const nums = collectNumbers(series, ['Storage', 'StorageAmount', 'Value']);
-    const value = nums.length ? nums[nums.length - 1] : findFirstNumber(resp, ['TotalStorage', 'StandardStorage', 'Storage', 'StorageAmount', 'Value']);
-    return usageMetric(value, 'byte', resp.raw || resp);
-}
-
-function parseCdn(resp) {
-    const nums = collectNumbers(resp, ['Flux', 'Traffic', 'Value']);
-    const value = nums.reduce((sum, n) => sum + n, 0) || findFirstNumber(resp, ['Flux', 'Traffic', 'Value']);
-    return usageMetric(value, 'byte', resp.raw || resp);
-}
-
-async function getBillingDashboard({ month } = {}) {
-    const range = monthDateRange(month || currentMonth());
-    const warnings = [];
-
-    if (!TENCENT_SECRET_ID || !TENCENT_SECRET_KEY) {
-        return {
-            success: true,
-            dashboard: {
-                month: range.month,
-                balance: moneyMetric(null, null),
-                totalCost: moneyMetric(null, null),
-                vodCost: moneyMetric(null, null),
-                storage: usageMetric(null, 'byte', null),
-                cdnUsage: usageMetric(null, 'byte', null),
-                updatedAt: new Date().toISOString(),
-                warnings: ['未配置腾讯云密钥环境变量，无法读取账单和 VOD 用量'],
-            },
-        };
-    }
-
-    const [balanceResp, costResp, storageResp, cdnResp] = await Promise.all([
-        tencentRequest({ service: 'billing', host: 'billing.tencentcloudapi.com', version: '2018-07-09', action: 'DescribeAccountBalance' }),
-        tencentRequest({
-            service: 'billing',
-            host: 'billing.tencentcloudapi.com',
-            version: '2018-07-09',
-            action: 'DescribeCostSummaryByProduct',
-            params: { BeginTime: range.beginMonth, EndTime: range.endMonth, NeedRecordNum: 1, Limit: 100, Offset: 0 },
-        }),
-        tencentRequest({
-            service: 'vod',
-            host: 'vod.tencentcloudapi.com',
-            version: '2018-07-17',
-            region: VOD_REGION,
-            action: 'DescribeStorageData',
-            params: {},
-        }),
-        tencentRequest({
-            service: 'vod',
-            host: 'vod.tencentcloudapi.com',
-            version: '2018-07-17',
-            region: VOD_REGION,
-            action: 'DescribeCDNUsageData',
-            params: { StartTime: range.beginTime, EndTime: range.endTime, DataType: 'Flux' },
-        }),
-    ]);
-
-    for (const [label, resp] of [['账户余额', balanceResp], ['产品费用', costResp], ['VOD 存储', storageResp], ['VOD CDN 流量', cdnResp]]) {
-        if (!resp.success) {
-            const reason = resp.code ? `${resp.code}: ${resp.error}` : resp.error;
-            warnings.push(`${label}读取失败：${reason}`);
-        }
-    }
-
-    const cost = costResp.success ? parseBilling(costResp) : {};
-    const balance = balanceResp.success ? parseBalance(balanceResp) : moneyMetric(null, balanceResp.raw || null);
-    if (balance.amount != null && balance.amount < 10000) {
-        warnings.push('账户余额偏低，请关注充值或预算告警');
-    }
-
-    return {
-        success: true,
-        dashboard: {
-            month: range.month,
-            balance,
-            totalCost: moneyMetric(cost.totalCost ?? null, costResp.raw || null),
-            vodCost: moneyMetric(cost.vodCost ?? null, cost.vodRaw || null),
-            storage: storageResp.success ? parseStorage(storageResp) : usageMetric(null, 'byte', storageResp.raw || null),
-            cdnUsage: cdnResp.success ? parseCdn(cdnResp) : usageMetric(null, 'byte', cdnResp.raw || null),
-            updatedAt: new Date().toISOString(),
-            warnings,
-        },
-    };
-}
-
-function extractFirstUrl(text) {
-    const m = String(text || '').match(/https?:\/\/[^\s"'<>]+/i);
-    return m ? m[0] : '';
-}
-
-function extractAwemeId(text) {
-    const s = String(text || '');
-    const patterns = [/\/video\/(\d+)/, /aweme_id[=:](\d+)/, /modal_id[=:](\d+)/, /\/(\d{15,})/];
-    for (const p of patterns) {
-        const m = s.match(p);
-        if (m) return m[1];
-    }
-    return '';
-}
-
-function extractSecUid(text) {
-    const s = String(text || '');
-    const m = s.match(/\/user\/([^/?#\s]+)/) || s.match(/sec_uid["']?\s*[:=]\s*["']?([^"'&#\s,}]+)/);
-    return m ? decodeURIComponent(m[1]) : '';
-}
-
-function tikhubGet(path, query = {}) {
-    return new Promise((resolve) => {
-        const url = new URL(path, TIKHUB_BASE);
-        Object.entries(query).forEach(([k, v]) => {
-            if (v != null && v !== '') url.searchParams.set(k, v);
-        });
-        const req = https.request(url, {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${TIKHUB_TOKEN}`, Accept: 'application/json' },
-        }, (res) => {
-            let data = '';
-            res.on('data', chunk => { data += chunk; });
-            res.on('end', () => {
-                try {
-                    const json = JSON.parse(data);
-                    if (res.statusCode >= 400) {
-                        resolve({ success: false, error: json.message || json.detail || `TikHub HTTP ${res.statusCode}`, raw: json });
-                        return;
-                    }
-                    resolve({ success: true, raw: json });
-                } catch (e) {
-                    resolve({ success: false, error: '解析 TikHub 响应失败: ' + e.message, raw: data });
-                }
-            });
-        });
-        req.on('error', e => resolve({ success: false, error: 'TikHub 请求失败: ' + e.message }));
-        req.end();
-    });
-}
-
-function deepFind(obj, predicate) {
-    if (!obj || typeof obj !== 'object') return null;
-    if (predicate(obj)) return obj;
-    if (Array.isArray(obj)) {
-        for (const item of obj) {
-            const found = deepFind(item, predicate);
-            if (found) return found;
-        }
-        return null;
-    }
-    for (const value of Object.values(obj)) {
-        const found = deepFind(value, predicate);
-        if (found) return found;
-    }
-    return null;
-}
-
-function normalizeAuthor(author) {
-    if (!author || typeof author !== 'object') return null;
-    const name = author.nickname || author.name || author.unique_id || author.short_id || '';
-    const secUid = author.sec_uid || author.secUid || '';
-    if (!name && !secUid) return null;
-    const avatarSource = author.avatar_larger || author.avatar_medium || author.avatar_thumb || author.avatar || {};
-    const avatarURL = Array.isArray(avatarSource.url_list) ? avatarSource.url_list[0] : (avatarSource.url || avatarSource);
-    return {
-        name,
-        displayName: author.unique_id || author.short_id || '',
-        douyinId: author.unique_id || author.short_id || '',
-        secUid,
-        avatarURL: typeof avatarURL === 'string' ? avatarURL : '',
-    };
-}
-
-function authorFromTikHub(raw) {
-    const author = deepFind(raw, obj => obj && typeof obj === 'object' && (obj.nickname || obj.sec_uid || obj.unique_id) && (obj.avatar_thumb || obj.avatar_medium || obj.short_id || obj.unique_id));
-    return normalizeAuthor(author);
-}
-
-function slugCoachId(author, secUid) {
-    const base = String(author?.douyinId || author?.displayName || author?.name || '')
-        .toLowerCase()
-        .replace(/[^a-z0-9_]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .slice(0, 40);
-    if (base) return base.startsWith('coach_') ? base : `coach_${base}`;
-    const tail = String(secUid || author?.secUid || '').replace(/[^a-zA-Z0-9]/g, '').slice(-10).toLowerCase();
-    return tail ? `douyin_${tail}` : `coach_${Date.now()}`;
-}
-
-async function resolveCoachSource({ urlOrText }) {
-    const input = String(urlOrText || '').trim();
-    if (!input) return { success: false, error: '请填写抖音主页链接、视频链接或分享文本' };
-    if (!TIKHUB_TOKEN) return { success: false, error: '未配置 TIKHUB_TOKEN，无法解析抖音来源' };
-
-    const sourceURL = extractFirstUrl(input) || input;
-    const warnings = [];
-    let secUid = extractSecUid(sourceURL);
-    let author = null;
-    const awemeId = extractAwemeId(sourceURL);
-
-    if (awemeId) {
-        const videoResp = await tikhubGet('/api/v1/douyin/web/fetch_one_video', { aweme_id: awemeId });
-        if (videoResp.success) author = authorFromTikHub(videoResp.raw);
-        else warnings.push('视频解析失败：' + videoResp.error);
-    }
-
-    if (!author) {
-        if (!secUid) {
-            const secResp = await tikhubGet('/api/v1/douyin/web/get_sec_user_id', { url: sourceURL });
-            if (secResp.success) {
-                secUid = deepFind(secResp.raw, obj => typeof obj?.sec_user_id === 'string')?.sec_user_id
-                    || deepFind(secResp.raw, obj => typeof obj?.secUid === 'string')?.secUid
-                    || extractSecUid(JSON.stringify(secResp.raw));
-            } else {
-                warnings.push('主页 sec_uid 解析失败：' + secResp.error);
-            }
-        }
-        if (secUid) {
-            const postsResp = await tikhubGet('/api/v1/douyin/web/fetch_user_post_videos', { sec_user_id: secUid, count: 1, max_cursor: 0 });
-            if (postsResp.success) author = authorFromTikHub(postsResp.raw);
-            else warnings.push('用户公开视频读取失败：' + postsResp.error);
-        }
-    }
-
-    if (!author) {
-        return { success: false, error: warnings[0] || '未能从链接中解析出抖音作者信息', warnings };
-    }
-
-    const resolvedSecUid = secUid || author.secUid || '';
-    const profileURL = resolvedSecUid ? `https://www.douyin.com/user/${encodeURIComponent(resolvedSecUid)}` : sourceURL;
-    return {
-        success: true,
-        result: {
-            platform: 'douyin',
-            name: author.name,
-            avatarURL: author.avatarURL,
-            sourceURL: profileURL,
-            displayName: author.displayName,
-            douyinId: author.douyinId || author.displayName || '',
-            secUid: resolvedSecUid,
-            suggestedCoachId: slugCoachId(author, resolvedSecUid),
-            confidence: author.name && (author.avatarURL || resolvedSecUid) ? 0.86 : 0.62,
-            warnings,
-        },
-    };
 }
 
 // 测试用 - 直接返回 ApplyUpload 原始响应
@@ -2469,7 +2708,7 @@ async function testApplyUpload(params) {
                 'X-TC-Action': 'ApplyUpload',
                 'X-TC-Timestamp': timestamp.toString(),
                 'X-TC-Version': version,
-                'X-TC-Region': VOD_REGION
+                'X-TC-Region': 'ap-guangzhou'
             }
         };
         
@@ -2621,9 +2860,10 @@ async function uploadVideo(params) {
 // 数据迁移：为现有数据补充新字段默认值
 // ============================================================
 
-async function migrateAddNewFields({ videoLimit = 100, videoOffset = 0 } = {}) {
+async function migrateAddNewFields() {
     const RESERVED_TAGS = ['官方合作', '官方', '精选', '精选教练', '官方合作教练'];
-    const log = { coaches: 0, videos: 0, invalidCategories: 0, cleanedTags: 0, fixedSourceType: 0, qualityDefaults: 0 };
+    const BASE_WEIGHTS = { official: 100, curated: 50, discovered: 10 };
+    const log = { coaches: 0, videos: 0, invalidCategories: 0, cleanedTags: 0, fixedSourceType: 0 };
 
     const { data: categories } = await db.collection(COLLECTIONS.CATEGORIES).limit(500).get();
     const validCategoryIds = new Set(categories.map(c => c.id));
@@ -2663,12 +2903,7 @@ async function migrateAddNewFields({ videoLimit = 100, videoOffset = 0 } = {}) {
         }
     }
 
-    videoLimit = Math.max(1, Math.min(100, parseInt(videoLimit, 10) || 100));
-    videoOffset = Math.max(0, parseInt(videoOffset, 10) || 0);
-    const { data: videos } = await db.collection(COLLECTIONS.VIDEOS)
-        .skip(videoOffset)
-        .limit(videoLimit)
-        .get();
+    const { data: videos } = await db.collection(COLLECTIONS.VIDEOS).limit(500).get();
     for (const video of videos) {
         const updates = {};
 
@@ -2678,36 +2913,26 @@ async function migrateAddNewFields({ videoLimit = 100, videoOffset = 0 } = {}) {
         if (coachTier === 'official_partner') {
             if (video.sourceType !== 'official') {
                 updates.sourceType = 'official';
-                updates.baseWeight = baseWeightForVideo('official', normalizeQualityStatus(video.qualityStatus));
+                updates.baseWeight = BASE_WEIGHTS.official;
                 log.fixedSourceType++;
             }
         } else if (coachTier === 'pending') {
             if (video.sourceType !== 'discovered') {
                 updates.sourceType = 'discovered';
-                updates.baseWeight = baseWeightForVideo('discovered', normalizeQualityStatus(video.qualityStatus));
+                updates.baseWeight = BASE_WEIGHTS.discovered;
                 log.fixedSourceType++;
             }
         } else if (coachTier === 'curated') {
             if (video.sourceType === 'official') {
                 updates.sourceType = 'curated';
-                updates.baseWeight = baseWeightForVideo('curated', normalizeQualityStatus(video.qualityStatus));
+                updates.baseWeight = BASE_WEIGHTS.curated;
                 log.fixedSourceType++;
             }
         }
         if (!video.sourceType && !updates.sourceType) updates.sourceType = 'curated';
         if (!video.sourceURL && video.sourceURL !== '') updates.sourceURL = '';
-        if (!video.qualityStatus) {
-            updates.qualityStatus = 'standard';
-            log.qualityDefaults++;
-        }
-        const effectiveQuality = normalizeQualityStatus(updates.qualityStatus || video.qualityStatus);
-        const effectiveSourceForWeight = updates.sourceType || video.sourceType || 'curated';
-        const expectedBaseWeight = baseWeightForVideo(effectiveSourceForWeight, effectiveQuality);
-        if (video.baseWeight !== expectedBaseWeight || updates.baseWeight !== undefined) {
-            updates.baseWeight = expectedBaseWeight;
-        }
-        if (video.isAuthorized === undefined || video.isAuthorized !== authForQuality(effectiveQuality)) {
-            updates.isAuthorized = authForQuality(effectiveQuality);
+        if (!video.baseWeight && video.baseWeight !== 0 && !updates.baseWeight) {
+            updates.baseWeight = BASE_WEIGHTS[updates.sourceType || video.sourceType || 'curated'] || 50;
         }
 
         if (video.categoryId && !validCategoryIds.has(video.categoryId)) {
@@ -2738,10 +2963,12 @@ async function migrateAddNewFields({ videoLimit = 100, videoOffset = 0 } = {}) {
             await db.collection(COLLECTIONS.VIDEOS).where({ videoId: video.videoId }).update(updates);
             log.videos++;
 
-            const finalBaseWeight = updates.baseWeight !== undefined ? updates.baseWeight : video.baseWeight;
+            const finalSourceType = updates.sourceType || video.sourceType || 'curated';
+            const finalBaseWeight = updates.baseWeight || video.baseWeight || BASE_WEIGHTS[finalSourceType];
             const stats = video.stats || {};
+            const engagement = (stats.likes || 0) * 1 + (stats.favorites || 0) * 3 + (stats.comments || 0) * 2;
             await db.collection(COLLECTIONS.VIDEOS).where({ videoId: video.videoId }).update({
-                'stats.score': finalBaseWeight + engagementScore(stats)
+                'stats.score': finalBaseWeight + engagement
             });
         }
     }
@@ -2753,11 +2980,8 @@ async function migrateAddNewFields({ videoLimit = 100, videoOffset = 0 } = {}) {
             fixedSourceType: log.fixedSourceType,
             invalidCategoriesCleared: log.invalidCategories,
             reservedTagsCleaned: log.cleanedTags,
-            categoriesFixedParentId: log.categoriesFixed || 0,
-            qualityDefaults: log.qualityDefaults
-        },
-        videoLimit,
-        videoOffset
+            categoriesFixedParentId: log.categoriesFixed || 0
+        }
     };
 }
 
