@@ -91,5 +91,12 @@
   .daily-heading-actions small {flex-basis:100%}
   .daily-fields label {min-width:115px}
   .daily-table:not(.daily-channel-table) {min-width:430px}
+  .daily-table.daily-item-table {display:block;min-width:0;table-layout:auto}
+  .daily-item-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .daily-item-table tbody {display:block}
+  .daily-item-table tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:10px 0;border-bottom:1px solid #d7e4dc}
+  .daily-item-table td {display:block;min-width:0;padding:0;border:0}
+  .daily-item-table td:first-child,.daily-item-table td:nth-child(4),.daily-item-table td:last-child {grid-column:1/-1}
+  .daily-item-table td[data-label]::before {content:attr(data-label);display:block;font-size:11px;color:#65756d;margin-bottom:3px}
   .daily-metrics strong {font-size:19px}
 }

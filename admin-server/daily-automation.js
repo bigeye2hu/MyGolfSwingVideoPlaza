@@ -89,7 +89,7 @@
     const rows=batch.items.map(item=>{
       const progress=itemProgress(item,response.windowsOnline);
       const platform=kinds.find(([key])=>key===item.platform)?.[1]||'其他';
-      return '<tr><td><strong>'+escape(item.title||item.source||'未返回标题')+'</strong><small>'+escape(item.source||'—')+'</small></td><td>'+escape(platform)+'</td><td><span class="daily-item-state '+progress.tone+'">'+escape(progress.label)+'</span></td><td>'+escape(progress.reason)+'</td><td>'+escape(timeLabel(item.updatedAt))+'</td></tr>';
+      return '<tr><td><strong>'+escape(item.title||item.source||'未返回标题')+'</strong><small>'+escape(item.source||'—')+'</small></td><td data-label="平台">'+escape(platform)+'</td><td data-label="当前阶段"><span class="daily-item-state '+progress.tone+'">'+escape(progress.label)+'</span></td><td data-label="阻塞或进度说明">'+escape(progress.reason)+'</td><td data-label="最近更新">'+escape(timeLabel(item.updatedAt))+'</td></tr>';
     }).join('');
     return head+'<div class="daily-item-scroll"><table class="daily-table daily-item-table"><thead><tr><th>作品 / 来源 ID</th><th>平台</th><th>当前阶段</th><th>阻塞或进度说明</th><th>最近更新</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+(batch.itemsLimited?'<p>本次最多返回 200 条抖音任务回执。</p>':'')+'</section>';
   }
