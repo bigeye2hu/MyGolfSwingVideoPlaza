@@ -19,3 +19,11 @@
 6. 检查当日常规计划是否仍正常，并保留批次号、来源 ID、FileID、状态和时间等非敏感回执。失败时停止 Linux 定时器，恢复 Windows 模式或之前的云函数版本；不清空状态库及在途上传。
 
 部署身份缺少源码备份权限或未完成第 3 步时，不执行第 4 步；没有符合 App 公开发布配置的测试作品时，最多验证目录及私有交付，不自动更改配置或复活下架作品。
+
+## 兼容版本上线回执（北京时间 01:40–01:44）
+
+- 获得 SCF 权限后已下载完整正式代码和配置，备份保存在本机权限受限目录 `.codex/private/plaza-production-backups/videoPlaza-20261222-013029`。部署包基于该备份，仅覆盖中央仓库 `f71443e` 的 `index.js`、`contentWorkbench.js`、`youtubeChannels.js`、`dailyPlan.js` 四个运行模块；保留原依赖和其他线上文件。
+- 通过 SCF SDK 添加原生产配置对应的五个环境变量（生产环境、通知邮箱、存储域名、已有频道别名、目录负责人）。原 18 个变量名称及值、函数运行时、内存、超时、handler 均未改变。目录负责人保持 `windows`。
+- 回下载验收四个运行模块及检查过的保留文件的 SHA-256 均一致。公开教练、轨迹配置、工作进程配置、Louis 频道及每日计划查询均成功；计划仍为 revision 9、抖音 0、YouTube 2、09:00。
+- 已安装 `plaza-discovery.service`、`plaza-discovery.timer`、专用 0600 服务配置与版本化发布目录；用服务账户只读验证 Louis 普通视频前两页 60 个不同 ID、Shorts 前两页 96 个不同 ID，抽查详情及发布日期成功。
+- 01:42:24 的 Windows 新心跳（晚于云函数部署）为在线但 `windowsSupportsLinuxDiscovery:false`。因此 Linux timer 仍 disabled/inactive，未切换目录负责人、未发起真实下载批次或修改公开发布范围。等待 Windows 更新同一中央仓库版本并出现兼容心跳。
