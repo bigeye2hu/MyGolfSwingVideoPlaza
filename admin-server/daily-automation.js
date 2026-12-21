@@ -12,20 +12,27 @@
     (sum(day.goal) > 0 && kinds.every(([key]) => (day.completed?.[key] || 0) >= (day.goal[key] || 0))));
   const beijing = date => new Date(date).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai', hour12:false});
   const timeLabel = date => date&&Number.isFinite(new Date(date).getTime())?beijing(date):'—';
-  const pendingKey = 'huibei.dailyPlan.pendingRun';
-  let pendingRunId = '';
-  function runRequestId() {
-    try { pendingRunId = sessionStorage.getItem(pendingKey) || pendingRunId; } catch (_) { /* Storage is optional. */ }
-    if (!pendingRunId) {
-      pendingRunId = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
-      try { sessionStorage.setItem(pendingKey,pendingRunId); } catch (_) { /* Keep it for this page. */ }
+  const pendingKey = 'huibei.extraPlan.pendingRun.v1';
+  let pendingRun = null;
+  function validTarget({douyinCount,youtubeCount}) {
+    return [douyinCount,youtubeCount].every(n=>Number.isInteger(n)&&n>=0&&n<=200)&&douyinCount+youtubeCount>=1&&douyinCount+youtubeCount<=200;
+  }
+  function runRequest(target) {
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(pendingKey)||'null');
+      if(saved&&/^[a-f0-9]{32}$/.test(saved.requestId)&&validTarget(saved))pendingRun=saved;
+    }catch (_) { /* Storage is optional. */ }
+    if(!pendingRun){
+      const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('');
+      pendingRun={requestId,...target};
+      try { sessionStorage.setItem(pendingKey,JSON.stringify(pendingRun)); } catch (_) { /* Keep it for this page. */ }
     }
-    return pendingRunId;
+    return {...pendingRun,mode:'independent'};
   }
   function acknowledgeRun(id) {
-    if (pendingRunId !== id) return;
-    pendingRunId = '';
-    try { if (sessionStorage.getItem(pendingKey) === id) sessionStorage.removeItem(pendingKey); } catch (_) { /* Storage is optional. */ }
+    if (pendingRun?.requestId !== id) return;
+    pendingRun = null;
+    try { if (JSON.parse(sessionStorage.getItem(pendingKey)||'null')?.requestId === id) sessionStorage.removeItem(pendingKey); } catch (_) { /* Storage is optional. */ }
   }
 
   function historySummary(recentDays) {
@@ -56,7 +63,7 @@
     if (!batch || batch.state==='running') return '';
     const status = {running:sum(batch.inFlight) ? '处理中' : '等待分配 / 领取',
       completed:'素材目标达成',exhausted:batch.catalogSelected ? '可处理作品不足，批次已结束' : '候选不足，批次已结束'}[batch.state] || batch.state;
-    return '<details data-daily="manual" class="daily-manual"><summary>历史独立批次 · '+escape(timeLabel(batch.startedAt))+' · '+escape(status)+' · 已验 '+sum(batch.completed)+' / '+sum(batch.goal)+'</summary><p>实际启动 '+
+    return '<details data-daily="manual" class="daily-manual"><summary>'+(batch.runMode==='extra'?'历史额外批次':'历史独立批次')+' · '+escape(timeLabel(batch.startedAt))+' · '+escape(status)+' · 已验 '+sum(batch.completed)+' / '+sum(batch.goal)+'</summary><p>实际启动 '+
       escape(timeLabel(batch.startedAt)) + (batch.endedAt?' · 结束 '+escape(timeLabel(batch.endedAt)):'')+'</p>'+ platformTable(batch, '独立批次进度') +
       (['running','exhausted'].includes(batch.state) && batch.reason ? '<p>' + escape(batch.reason) + '</p>' : '') + '</details>';
   }
@@ -81,7 +88,7 @@
 
   function batchDetails(batch,response,independent=false) {
     if(!batch)return '';
-    const name=independent?'当前独立批次':batch.state==='running'?'当前批次 · 今日计划':'今日批次';
+    const name=independent?(batch.runMode==='extra'?'当前额外采集批次':'当前独立批次'):batch.state==='running'?'当前批次 · 今日计划':'今日批次';
     const head='<section class="daily-batch" data-daily-batch="'+(independent?'independent':'daily')+'"><h4>'+name+'</h4><div class="daily-batch-meta"><span>实际启动 <strong>'+escape(timeLabel(batch.startedAt))+'</strong></span><span>发起方式 <strong>'+escape(batch.trigger==='manual'?'立即执行':batch.startedAt?'定时计划':'尚未启动')+'</strong></span><span>批次 <strong>'+escape(batch.runId||batch.date||'—')+'</strong></span></div>';
     if(!batch.startedAt&&!batch.didRun&&!batch.catalogSelected&&!sum(batch.inFlight)&&!sum(batch.completed))return head+'<p>尚未启动。</p></section>';
     if(response.itemsStatus!=='available'||!Array.isArray(batch.items))return head+'<p>逐条任务回执暂不可用，请刷新状态。</p></section>';
@@ -120,7 +127,8 @@
     const compatibility=Object.hasOwn(response,'windowsSupportsLinuxDiscovery')?
       '<small class="'+(response.windowsSupportsLinuxDiscovery===false?'warn':'neutral')+'">'+
       (response.windowsSupportsLinuxDiscovery===true?'版本已兼容 Linux 目录':response.windowsSupportsLinuxDiscovery===false?'采集软件需更新后切换 Linux':'等待兼容版本回执')+'</small>':'';
-    return '<div class="daily-overview"><div><span>今日计划状态</span><strong>'+escape(status)+'</strong><small>实际启动 '+escape(timeLabel(active.startedAt))+'</small><small>计划时间 '+escape(settings.startTime||'—')+'（北京时间）</small></div>'+
+    const extra=response.manualRun?.state==='running'?'<div class="daily-extra-active">'+platformTable(response.manualRun,'额外批次进度（独立于每日计划）')+batchDetails(response.manualRun,response,true)+'</div>':'';
+    return extra+'<div class="daily-overview"><div><span>今日计划状态</span><strong>'+escape(status)+'</strong><small>实际启动 '+escape(timeLabel(active.startedAt))+'</small><small>计划时间 '+escape(settings.startTime||'—')+'（北京时间）</small></div>'+
       '<div><span>今日已验素材</span><strong>' + confirmed + ' / ' + escape(goal) + '</strong><small>不等于 App 已发布</small></div>'+
       '<div><span>YouTube 目录</span><strong class="'+(directory==='linux'&&recent&&receipt?.state!=='failed'?'good':'neutral')+'">'+escape(directoryStatus)+'</strong>'+
       (receipt?.seenAt?'<small>最近回执 '+escape(beijing(receipt.seenAt))+'</small>':'<small>以云端实际配置为准</small>')+'</div>'+
@@ -132,12 +140,15 @@
       (['running','settled'].includes(active.state) && !goalReached(active) && active.shortfall !== 0 && active.reason ? '<p>' + escape(response.automaticCatalogDiscovery?active.reason.replace('YouTube 已选入频道作品，等待核对素材使用范围','YouTube 已登记频道作品，自动查找可交付素材；仅目录记录不计入交付目标'):active.reason) + '</p>' : '') +
       (active.state === 'settled' ? '<p>当日缺额 ' + escape(active.shortfall ?? 0) + ' 条' +
         (active.notice ? ' · 邮件' + escape(noticeLabels[active.notice] || active.notice) : '') + '</p>' : '')+
-      batchDetails(day,response)+(response.manualRun?.state==='running'?platformTable(response.manualRun,'独立批次进度')+batchDetails(response.manualRun,response,true):'');
+      batchDetails(day,response);
   }
 
   function mount(root, request) {
     root.innerHTML = `<section class="daily-plan"><div class="daily-heading"><h3>采集进度</h3>
-      <div class="daily-heading-actions"><small data-daily="updated"></small><button type="button" data-daily="refresh">刷新状态</button><button type="button" data-daily="run" class="daily-primary" disabled>立即执行</button></div></div>
+      <div class="daily-heading-actions"><small data-daily="updated"></small><button type="button" data-daily="refresh">刷新状态</button></div></div>
+      <div class="daily-extra-controls"><strong>额外采集</strong><label>抖音（条）<input data-daily="extra-douyin" type="number" min="0" max="200" step="1" required disabled></label>
+        <label>YouTube（条）<input data-daily="extra-youtube" type="number" min="0" max="200" step="1" required disabled></label>
+        <button type="button" data-daily="run" class="daily-primary" disabled>立即执行</button><p class="daily-hint" data-daily="run-hint">额外批次使用独立名额，不占用每日计划。</p></div>
       <div data-daily="summary"><p>正在读取计划和采集状态…</p></div>
       <div class="daily-settings-title"><h3>每日计划设置</h3></div>
       <form class="daily-form"><fieldset disabled><div class="daily-fields">
@@ -147,17 +158,22 @@
       </div>
       <p class="daily-hint" data-daily="count-hint"></p><div class="daily-actions">
         <button type="submit">保存计划</button><button type="button" data-daily="toggle">启用每日计划</button>
-      </div><p class="daily-hint" data-daily="run-hint"></p></fieldset></form>
+      </div></fieldset></form>
       <p data-daily="message" role="status">正在读取每日计划…</p><p data-daily="error" role="alert" hidden></p>
       <div data-daily="history"></div></section>`;
     const form = root.querySelector('form'), fields = form.elements;
     const part = key => root.querySelector('[data-daily="' + key + '"]');
     const fieldset = root.querySelector('fieldset');
-    let current = null, busy = false;
+    let current = null, busy = false, extraDraft = null;
     const connected = () => form.isConnected;
     const values = () => ({douyinCount:fields.douyinCount.valueAsNumber, youtubeCount:fields.youtubeCount.valueAsNumber,
       startTime:fields.startTime.value});
     const dirty = () => current && Object.entries(values()).some(([key, value]) => value !== current.settings[key]);
+    const extraValues = () => ({douyinCount:part('extra-douyin').valueAsNumber,youtubeCount:part('extra-youtube').valueAsNumber});
+    const showExtra = target => {
+      part('extra-douyin').value=target.douyinCount;
+      part('extra-youtube').value=target.youtubeCount;
+    };
 
     function validateCounts() {
       const {douyinCount, youtubeCount} = values();
@@ -176,16 +192,17 @@
       part('refresh').disabled = busy;
       if (!current) return;
       const valid = validateCounts();
-      part('run').disabled = busy || !current.settings.revision || changed || !valid;
-      const independent = current.runWindowClosed || !current.settings.enabled || current.day?.state === 'settled' || goalReached(current.day);
-      part('run-hint').textContent = !current.settings.revision || !valid ? '先保存两个平台的目标条数，再点「立即执行」。' :
-        changed ? '请先保存或还原修改，再点「立即执行」。' :
-        independent && current.manualRun?.state === 'running' ? '独立批次正在执行。再次点击可查看同一批次的进度。' :
-        !current.settings.enabled ? '每日计划已暂停。点「立即执行」可按已保存的目标单独执行一批。' :
-        current.runWindowClosed ? '已过北京时间 22:00。现在点「立即执行」会按已保存的目标另开一批，明天的每日计划照常。' :
-        goalReached(current.day) ? '今日计划已完成。点「立即执行」会按已保存的条数单独运行一批。' :
-        independent ? '现在点「立即执行」会按已保存的目标启动独立批次。' :
-        '点「立即执行」可马上启动今天的计划，已开始的计划会继续使用今天剩余的名额。';
+      const activeExtra=current.manualRun?.state==='running';
+      const supported=current.independentRunSupported===true&&!!current.settings.revision;
+      const target=extraValues(), targetValid=validTarget(target);
+      part('run').disabled=busy||!supported||(!activeExtra&&!targetValid);
+      part('run').textContent=activeExtra?'查看追加批次':'立即执行';
+      for(const key of ['extra-douyin','extra-youtube'])part(key).disabled=busy||!supported||activeExtra;
+      part('run-hint').textContent = current.independentRunSupported!==true?'后台尚未支持独立追加，请刷新后重试。':
+        !current.settings.revision?'请先保存一份每日计划。':
+        activeExtra?'当前额外批次正在执行，完成后可再追加。':
+        !targetValid?'两平台额外数量合计须为 1 至 200 条。':
+        '本次额外 '+(target.douyinCount+target.youtubeCount)+' 条，不修改或消耗 '+current.settings.startTime+' 的每日计划。';
       // A pause must remain available even when a form edit is unfinished.
       part('toggle').textContent = current.settings.enabled ? '暂停自动采集' :
         current.settings.revision ? '恢复自动采集' : '启用每日计划';
@@ -206,23 +223,19 @@
           throw Error('后台尚未返回两个平台的条数，请刷新后重试。');
         if (action === 'RunDailyPlan') {
           const execution = response.execution;
-          if (!execution?.runId || !['manual','daily'].includes(execution.kind)) {
-            throw Error('工作台未确认此次执行，请刷新状态后重试。');
-          }
-          if (execution.kind === 'manual') {
-            message = response.manualRun?.runId !== execution.runId ? '上次请求的手动批次已受理，下表显示最近的批次。' :
-              execution.reused ? '已找到同一手动批次，进度见下表。' : '独立批次已入队，进度见下表。';
-          } else {
-            message = execution.runId !== response.day?.date ? execution.runId + ' 的每日计划已受理。' :
-              goalReached(response.day) ? '今天的素材目标已完成，本次新增任务 0 条。' :
-              '今天的计划已启动，进度见下表。';
-          }
+          if (!execution?.runId || execution.kind!=='manual')throw Error('工作台没有确认独立额外批次，请刷新状态。');
+          message = response.manualRun?.runId !== execution.runId ? '上次额外批次已受理，下表显示最近的独立批次。' :
+            execution.reused ? '已找到同一额外批次，没有重复下单。' : '额外批次已启动，独立于每日计划。';
           acknowledgeRun(params.requestId);
         }
         if (!fill && action === 'GetDailyPlan' && current.settings.revision !== response.settings.revision) {
           message = '计划已在其他页面更改，已载入最新设置。请核对后再编辑。';
           fill = true;
         }
+        const previouslyActive=current?.manualRun?.state==='running';
+        if(!extraDraft){extraDraft={douyinCount:response.settings.douyinCount,youtubeCount:response.settings.youtubeCount};showExtra(extraDraft);}
+        if(response.manualRun?.state==='running')showExtra({douyinCount:response.manualRun.goal?.douyin??0,youtubeCount:response.manualRun.goal?.youtube??0});
+        else if(previouslyActive)showExtra(extraDraft);
         current = response;
         if (fill) {
           for (const key of ['douyinCount','youtubeCount','startTime']) fields[key].value = response.settings[key];
@@ -266,8 +279,17 @@
     });
     part('run').addEventListener('click', () => {
       if (part('run').disabled) return;
-      update('RunDailyPlan', {requestId:runRequestId()});
+      if(current.manualRun?.state==='running'){
+        root.querySelector('[data-daily-batch="independent"]')?.scrollIntoView?.({block:'start'});
+        return;
+      }
+      const target=extraValues();if(!validTarget(target))return;
+      const params=runRequest(target);
+      extraDraft={douyinCount:params.douyinCount,youtubeCount:params.youtubeCount};
+      showExtra(extraDraft);
+      update('RunDailyPlan', params,'',false);
     });
+    for(const key of ['extra-douyin','extra-youtube'])part(key).addEventListener('input',()=>{extraDraft=extraValues();controls();});
     const timer=setInterval(()=>{
       if(!connected()){clearInterval(timer);return;}
       if(document.hidden||!current||busy||dirty()||form.contains(document.activeElement))return;

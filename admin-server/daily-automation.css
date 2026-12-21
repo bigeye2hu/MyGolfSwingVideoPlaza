@@ -3,6 +3,12 @@
 .daily-heading {justify-content:space-between;margin-bottom:14px}
 .daily-heading-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .daily-heading-actions small {color:#68776d;font-size:12px}
+.daily-extra-controls {display:flex;align-items:flex-end;gap:10px 14px;flex-wrap:wrap;padding:12px 0;border-top:1px solid #dce5e0;border-bottom:1px solid #dce5e0;margin:0 0 14px}
+.daily-extra-controls strong {align-self:center;font-size:14px}
+.daily-extra-controls label {display:grid;gap:5px;font-size:12px;color:#496351;min-width:0}
+.daily-extra-controls input {width:94px;max-width:100%;padding:7px 8px;border:1px solid #b8cbbf;border-radius:6px;font:inherit;font-size:14px;box-sizing:border-box;color:#20362a}
+.daily-extra-controls .daily-hint {flex:1 1 220px;margin:0;align-self:center}
+.daily-extra-active {border-bottom:1px solid #dce5e0;padding-bottom:12px;margin-bottom:18px}
 .daily-settings-title {border-top:1px solid #dce5e0;margin:20px 0 14px;padding-top:16px}
 .daily-settings-title h3 {font-size:15px;margin:0}
 .daily-plan .daily-heading h3,.daily-form fieldset {margin:0;padding:0;border:0}
@@ -89,6 +95,10 @@
   .daily-platforms {grid-template-columns:1fr}
   .daily-heading-actions {gap:6px}
   .daily-heading-actions small {flex-basis:100%}
+  .daily-extra-controls strong,.daily-extra-controls .daily-hint {flex-basis:100%}
+  .daily-extra-controls {gap:8px}
+  .daily-extra-controls label {flex:1;min-width:84px}
+  .daily-extra-controls input {width:100%}
   .daily-fields label {min-width:115px}
   .daily-table:not(.daily-channel-table) {min-width:430px}
   .daily-table.daily-item-table {display:block;min-width:0;table-layout:auto}

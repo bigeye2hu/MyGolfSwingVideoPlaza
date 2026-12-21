@@ -186,28 +186,54 @@ domTest('automatic catalog modal keeps material controls collapsed and a categor
   assert.equal(saves[0].categoryId,'slice');
 });
 
-domTest('top run control uses the saved plan and cannot submit unsaved changes',async t=>{
+domTest('top run control uses separate extra counts even while daily settings are edited',async t=>{
   const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
   t.after(()=>dom.window.close());
   const w=dom.window,root=w.document.querySelector('#daily');
   w.eval(source('daily-automation.js'));
   const settings={revision:1,enabled:true,douyinCount:2,youtubeCount:3,startTime:'09:00'};
-  const response={settings,day:{date:'2026-12-22',didRun:false,state:'waiting',goal:{douyin:2,youtube:3}}};
+  const response={settings,independentRunSupported:true,day:{date:'2026-12-22',didRun:false,state:'waiting',goal:{douyin:2,youtube:3}}};
   const calls=[];
   await w.huibeiDailyAutomation.mount(root,async(action,p)=>{
     calls.push([action,p]);
-    if(action==='RunDailyPlan')return {...response,day:{...response.day,didRun:true,state:'running'},execution:{kind:'daily',runId:response.day.date}};
+    if(action==='RunDailyPlan')return {...response,manualRun:{runId:'manual_fixture',runMode:'extra',state:'running',startedAt:Date.now(),
+      goal:{douyin:p.douyinCount,youtube:p.youtubeCount}},execution:{kind:'manual',runId:'manual_fixture'}};
     return response;
   });
-  const run=root.querySelector('[data-daily=run]'),count=root.querySelector('[name=youtubeCount]');
+  const run=root.querySelector('[data-daily=run]'),count=root.querySelector('[name=youtubeCount]'),extra=root.querySelector('[data-daily=extra-youtube]');
   assert.equal(run.disabled,false);
   count.value='4';count.dispatchEvent(new w.Event('input',{bubbles:true}));
-  assert.equal(run.disabled,true);
-  run.click();assert.equal(calls.length,1);
-  count.value='3';count.dispatchEvent(new w.Event('input',{bubbles:true}));
+  assert.equal(run.disabled,false);
+  assert.equal(extra.value,'3');
+  extra.value='1';extra.dispatchEvent(new w.Event('input',{bubbles:true}));
   run.click();
   await new Promise(resolve=>setTimeout(resolve,0));
   assert.equal(calls[1][0],'RunDailyPlan');
   assert.match(calls[1][1].requestId,/^[a-f0-9]{32}$/);
-  assert.match(root.textContent,/今天的计划已启动/);
+  assert.equal(calls[1][1].mode,'independent');
+  assert.equal(calls[1][1].douyinCount,2);assert.equal(calls[1][1].youtubeCount,1);
+  assert.equal(count.value,'4');
+  assert.match(root.textContent,/额外批次已启动，独立于每日计划/);
+  assert.match(root.textContent,/今日计划状态等待启动/);
+  assert.ok(root.querySelector('[data-daily-batch=independent]'));
+  assert.equal(run.textContent,'查看追加批次');
+  run.click();assert.equal(calls.length,2);
+});
+
+domTest('ambiguous extra request retries the same ID and original counts',async t=>{
+  const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,root=w.document.querySelector('#daily'),calls=[];
+  w.eval(source('daily-automation.js'));
+  await w.huibeiDailyAutomation.mount(root,async(action,params)=>{
+    if(action==='RunDailyPlan'){calls.push(params);throw Error('fixture interruption');}
+    return {independentRunSupported:true,settings:{revision:1,enabled:true,douyinCount:0,youtubeCount:2,startTime:'09:00'},day:{state:'waiting',date:'2026-12-22'}};
+  });
+  const run=root.querySelector('[data-daily=run]'),extra=root.querySelector('[data-daily=extra-youtube]');
+  run.click();await new Promise(resolve=>setTimeout(resolve,0));
+  extra.value='5';extra.dispatchEvent(new w.Event('input',{bubbles:true}));
+  run.click();await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0],calls[1]);
+  assert.equal(calls[1].youtubeCount,2);
 });
