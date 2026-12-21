@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import {scanOnce} from './discovery.mjs'
+
+function fixture(t) {
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'plaza-discovery-'))
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}))
+  const id='UC'+'f'.repeat(22),item={id:'Fixture0001',channelId:id,kind:'videos'}
+  const channel={channelId:id,coachId:'fixture',revision:1,scopes:{videos:true,shorts:false},
+    scopeEpoch:{videos:1,shorts:0},authorizedNew:{videos:false},appHistoryGrant:{videos:true}}
+  const demand={runId:'fixture-batch',remaining:1}
+  const cfg={orgId:'fixture',origin:'https://fixture.invalid',bindingId:'test',environment:'production'}
+  const events=[]
+  const opts={home,config:cfg,manifest:async()=>({discoveryOwner:'linux',catalogDemand:demand,
+    configs:new Map([[id,channel]]),rows:new Map()}),readEntries:function*(){yield item;return true},
+    readMetadata:()=>({title:'Synthetic golf lesson',sourcePublishedBy:1}),
+    call:async(name,params)=>{
+      events.push([name,params])
+      if(name==='Report')return {success:true}
+      assert.equal(name,'ConfirmYouTubeDiscovery')
+      return {success:true,orgId:cfg.orgId,catalogResult:'accepted'}
+    }}
+  return {opts,events,demand,item}
+}
+
+test('native Linux runtime can select a catalog item with SQLite and without a Windows heartbeat',async t=>{
+  const {opts,events,demand,item}=fixture(t)
+  const result=await scanOnce(opts)
+  assert.deepEqual(result,{state:'selected',runId:demand.runId,accepted:1})
+  assert.deepEqual(events.map(([name,p])=>name==='Report'?p.state:p.sourceVideoId),['scanning',item.id,'selected'])
+})
+
+test('an unavailable channel reports failure rather than an empty catalog',async t=>{
+  const {opts,events,demand}=fixture(t)
+  await assert.rejects(scanOnce({...opts,readEntries:function*(){throw Error('fixture offline')}}),/fixture offline/)
+  assert.deepEqual(events.at(-1),['Report',{state:'failed',runId:demand.runId}])
+})
