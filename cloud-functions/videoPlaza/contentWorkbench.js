@@ -41,8 +41,9 @@ const qualityValue=review=>{const value=review?.qualityScore;return (typeof valu
 function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar } = {}) {
     youtubeOrgId=typeof youtubeOrgId==='string' && youtubeOrgId.length<=160 ? youtubeOrgId.trim() : '';
     const learning=createClassificationLearning(db,{now,audit});
-    const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube});
-    const youtubeChannels=createYouTubeChannels(db,{orgId:youtubeOrgId,now,authorizedTransaction,uploadAvatar,
+    const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube,searchScopes:tx=>youtubeChannels.searchScopes(tx),
+        revokedSources:(tx,ids,configs)=>youtubeChannels.revokedSources(tx,ids,configs)});
+    const youtubeChannels=createYouTubeChannels(db,{orgId:youtubeOrgId,now,authorizedTransaction,uploadAvatar,discoverLinkedChannels:requireManagedYouTube,
         catalogDemand:daily.catalogDemand,existingSource:existingYoutubeSource});
     const questions=createContentQuestions(db,{now,audit,authorizedTransaction,videoView,mutation:learning.mutation,saveMutation:learning.saveMutation});
     const mediaHealth=createMediaHealthService(db,{now,mediaInfo,validateProof:assertProof,prepareRepairIn:prepareHealthRepairIn,applyVerifiedIn:applyHealthVerifiedIn,audit});

@@ -7,6 +7,7 @@ const YOUTUBE_ACTIONS = {
     GetYouTubeChannelConfig:'ingestion.manage', SaveYouTubeChannelConfig:'ingestion.manage',
     SelectYouTubeVideo:'ingestion.manage', GetYouTubeCollectorManifest:'youtube.import',
     ConfirmYouTubeDiscovery:'youtube.import', ListYouTubeAvatarJobs:'youtube.import', FillYouTubeAvatar:'youtube.import',
+    ListYouTubeHandleJobs:'youtube.import', ResolveYouTubeHandle:'youtube.import',
 };
 // Deployment mappings for verified handles. Canonical channel IDs do not need an alias.
 const channels = new Map();
@@ -30,6 +31,20 @@ const key = (org,id) => createHash('sha256').update(JSON.stringify([org,id])).di
 async function get(ref) {
     try {return clean(first(await ref.get()));}
     catch (e) {if (['DATABASE_DOCUMENT_NOT_EXIST','DOCUMENT_NOT_FOUND'].includes(e.code)) return null; throw e;}
+}
+function handleValue(input) {
+    if(typeof input!=='string')return null;
+    const handle=input.normalize('NFC');
+    return /^@[\p{L}\p{M}\p{N}_.·-]{1,100}$/u.test(handle)?handle:null;
+}
+function handleFromUrl(value) {
+    if(typeof value!=='string'||value.length>1500||value!==value.trim()||/[\\\u0000-\u001f\u007f]/u.test(value))return null;
+    if(value.startsWith('@'))return handleValue(value);
+    let url,path;
+    try {url=new URL(value);path=decodeURIComponent(url.pathname.replace(/\/$/,'').replace(/\/(?:videos|shorts|featured|streams|playlists)$/,''));}
+    catch {return null;}
+    if(url.protocol!=='https:'||url.username||url.password||url.port||!['www.youtube.com','youtube.com','m.youtube.com'].includes(url.hostname))return null;
+    return path.startsWith('/@')?handleValue(path.slice(1)):null;
 }
 function linkedChannel(coach) {
     const found = new Set();
@@ -55,33 +70,45 @@ function requireIdentity(id,kind) {
     if (typeof id!=='string' || !/^[\w-]{11}$/.test(id) || !kinds.includes(kind))
         throw fail('YOUTUBE_SOURCE_INVALID','来源作品编号或栏目无效');
 }
-function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uploadAvatar,catalogDemand,existingSource}) {
+function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uploadAvatar,catalogDemand,existingSource,discoverLinkedChannels=false}) {
     const configRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.CONFIG).doc(key(orgId,id));
     const taskRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.TASKS).doc(key(orgId,id));
     function requireOrg(params) {
         if (!orgId) throw fail('YOUTUBE_DISABLED','部署未启用隔离的 YouTube 导入');
         if (params.orgId!==undefined && params.orgId!==orgId) throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
     }
-    async function coachBinding(tx,coachId) {
+    function initialConfig(coachId,channelId) {
+        return {orgId,coachId,channelId,channelUrl:'https://www.youtube.com/'+(channels.get(channelId)||'channel/'+channelId),
+            revision:0,scopes:{videos:discoverLinkedChannels,shorts:false},authorizedNew:off(),categoryId:'',
+            grantEpoch:{videos:0,shorts:0},scopeEpoch:{videos:0,shorts:0}};
+    }
+    async function coachBinding(tx,coachId,directory) {
         if (typeof coachId!=='string' || !coachId.trim() || coachId.length>160) throw fail('YOUTUBE_COACH_INVALID','请选择有效的教练');
         const {data}=await tx.collection('plaza_coaches').where({id:coachId}).limit(2).get();
         if (!Array.isArray(data)||data.length!==1||data[0].deleted||(data[0].orgId && data[0].orgId!==orgId))
             throw fail('YOUTUBE_COACH_INVALID','无法在本组织确认此教练');
         const channelId=linkedChannel(data[0]);
         if (!channelId) throw fail('YOUTUBE_CHANNEL_UNSUPPORTED','请为教练登记已核对的合作频道主页');
+        if(discoverLinkedChannels) {
+            const bindings=directory||await channelBindings(tx,true);
+            if(!bindings.some(row=>row.coachId===coachId && row.channelId===channelId))
+                throw fail('YOUTUBE_BINDING_CONFLICT','这个频道未唯一关联到本组织的一位教练');
+        }
         const current=await get(configRef(tx,channelId));
         if (current && (current.orgId!==orgId||current.coachId!==coachId||current.channelId!==channelId))
             throw fail('YOUTUBE_BINDING_CONFLICT','这个频道已关联到另一位教练');
-        return {exists:!!current,config:current||{orgId,coachId,channelId,channelUrl:'https://www.youtube.com/'+(channels.get(channelId)||'channel/'+channelId),
-            revision:0,scopes:off(),authorizedNew:off(),categoryId:'',grantEpoch:{videos:0,shorts:0},scopeEpoch:{videos:0,shorts:0}}};
+        return {exists:!!current,config:current||initialConfig(coachId,channelId)};
     }
-    async function currentConfig(tx,channelId) {
+    async function currentBinding(tx,channelId,directory) {
         if (!/^UC[\w-]{22}$/.test(channelId||'')) throw fail('YOUTUBE_CHANNEL_UNSUPPORTED','频道编号无效');
         const saved=await get(configRef(tx,channelId));
-        if (!saved || saved.channelId!==channelId || saved.orgId!==orgId) throw fail('YOUTUBE_BINDING_REQUIRED','请先绑定教练');
-        const binding=await coachBinding(tx,saved.coachId);
-        if (!binding.exists || binding.config.channelId!==channelId) throw fail('YOUTUBE_BINDING_CONFLICT','教练的频道主页已变更');
-        return binding.config;
+        if(saved && (saved.channelId!==channelId || saved.orgId!==orgId))throw fail('YOUTUBE_BINDING_CONFLICT','频道配置的组织或编号不匹配');
+        if(discoverLinkedChannels && !directory)directory=await channelBindings(tx,true);
+        const coachId=saved?.coachId || directory?.find(row=>row.channelId===channelId)?.coachId;
+        if (!coachId) throw fail('YOUTUBE_BINDING_REQUIRED','请先绑定教练');
+        const binding=await coachBinding(tx,coachId,directory);
+        if (binding.config.channelId!==channelId) throw fail('YOUTUBE_BINDING_CONFLICT','教练的频道主页已变更');
+        return binding;
     }
     function presentConfig(config,worker=false) {
         const {grantEpoch,historyEpoch,historyGrantedAt,historyUpdatedBy,...publicFields}=config;
@@ -177,7 +204,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     async function register(tx,params,actor,manual) {
         const {kind,sourceVideoId:id}=params;
         requireIdentity(id,kind);
-        const binding=manual?await coachBinding(tx,params.coachId):{config:await currentConfig(tx,params.channelId),exists:true};
+        const binding=manual?await coachBinding(tx,params.coachId):await currentBinding(tx,params.channelId);
         const c=binding.config, ref=taskRef(tx,id), old=await get(ref);
         checkTask(old,c,id,kind);
         if (!manual && (params.configRevision!==c.revision || !Number.isInteger(params.configRevision)))
@@ -216,7 +243,11 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
                 task.grantEpoch=c.grantEpoch[kind];
                 if(c.authorizedNew[kind])task.state='authorized';
             }
-            if(!await catalogDemand(tx,params.runId,id,task.state==='authorized'))return {success:true,orgId,catalogResult:'quota_full'};
+            const demand=await catalogDemand(tx,params.runId,id,task.state==='authorized',
+                params.supportsEligibleScopes===true,null,params.catalogScopeKey);
+            if(!demand)return {success:true,orgId,catalogResult:'quota_full'};
+            if(demand.outsideGrant)return {success:true,orgId,catalogResult:'outside_grant'};
+            if(!binding.exists)await configRef(tx,c.channelId).set(c);
             await ref.set(task);
             return {success:true,orgId,catalogResult:'accepted',task:taskView(task,c)};
         }
@@ -246,7 +277,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     async function authorizedVideo(tx,{channelId,sourceVideoId}) {
         requireOrg({});
         if (typeof sourceVideoId!=='string'||!/^[\w-]{11}$/.test(sourceVideoId)) throw fail('YOUTUBE_SOURCE_INVALID','来源编号无效');
-        const c=await currentConfig(tx,channelId), task=await get(taskRef(tx,sourceVideoId));
+        const {config:c}=await currentBinding(tx,channelId), task=await get(taskRef(tx,sourceVideoId));
         if (!task || task.sourceVideoId!==sourceVideoId) throw fail('YOUTUBE_NOT_AUTHORIZED','尚无此来源的已授权作品');
         const view=taskView(task,c);
         if (task.verifiedAt==null || !['authorized','draft_created'].includes(view.state))
@@ -264,33 +295,66 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if (!resultVideoId || (view.resultVideoId && view.resultVideoId!==resultVideoId)) throw fail('MEDIA_IDENTITY_CONFLICT','作品已绑定其他草稿');
         if (view.state!=='draft_created') await taskRef(tx,sourceVideoId).update({state:'draft_created',resultVideoId,categoryId:view.categoryId,updatedAt:now()});
     }
-    async function list(tx,params,worker) {
+    async function workerChannels(tx) {
         const configs=[],issues=[];
-        if (worker) {
-            let after='';
-            const ids=[];
-            for(;;){
-                const filter=after?{orgId,_id:db.command.gt(after)}:{orgId};
-                const {data}=await tx.collection(YOUTUBE_COLLECTIONS.CONFIG).where(filter).orderBy('_id','asc').limit(100).get();
-                ids.push(...data.map(row=>row.channelId));
-                if(data.length<100)break;
-                after=data.at(-1)._id;
+        let after='';
+        const directory=discoverLinkedChannels?await channelBindings(tx,true):undefined;
+        const ids=new Set(directory?.map(row=>row.channelId));
+        for(;;){
+            const filter=after?{orgId,_id:db.command.gt(after)}:{orgId};
+            const {data}=await tx.collection(YOUTUBE_COLLECTIONS.CONFIG).where(filter).orderBy('_id','asc').limit(100).get();
+            for (const row of data) ids.add(row.channelId);
+            if(data.length<100)break;
+            after=data.at(-1)._id;
+        }
+        for (const id of ids) {
+            try {configs.push((await currentBinding(tx,id,directory)).config);}
+            catch (e) {
+                if (!['YOUTUBE_BINDING_REQUIRED','YOUTUBE_BINDING_CONFLICT','YOUTUBE_CHANNEL_UNSUPPORTED','YOUTUBE_COACH_INVALID'].includes(e.code)) throw e;
+                issues.push({channelId:id,error:e.message});
             }
-            for (const id of ids) {
-                try {configs.push(await currentConfig(tx,id));}
-                catch (e) {
-                    if (!['YOUTUBE_BINDING_REQUIRED','YOUTUBE_BINDING_CONFLICT','YOUTUBE_CHANNEL_UNSUPPORTED','YOUTUBE_COACH_INVALID'].includes(e.code)) throw e;
-                    issues.push({channelId:id,error:e.message});
-                }
+        }
+        return {configs,issues};
+    }
+    async function searchScopes(tx,configs) {
+        if(!configs)({configs}=await workerChannels(tx));
+        const eligibleScopes={},snapshot=[],bindings=[];
+        for(const c of [...configs].sort((a,b)=>a.channelId.localeCompare(b.channelId))){
+            bindings.push([c.channelId,c.coachId,c.revision]);
+            if(!kinds.some(k=>c.scopes[k]))continue;
+            const scope=off();
+            for(const k of kinds)scope[k]=c.scopes[k]&&(c.authorizedNew[k]||historyFields.some(f=>c[f]?.[k] && c[f].evidence?.trim()));
+            if(kinds.some(k=>scope[k]))eligibleScopes[c.channelId]=scope;
+            snapshot.push([c.channelId,c.coachId,c.revision,c.scopes.videos,c.scopes.shorts]);
+        }
+        return {configs,eligibleScopes,grantKey:key('bound',bindings),allKey:key('all',snapshot),eligibleKey:key('eligible',snapshot)};
+    }
+    async function revokedSources(tx,ids,configs) {
+        const bindings=new Map(configs.map(c=>[c.channelId,c])),revoked=new Set();
+        for(let offset=0;offset<ids.length;offset+=20) {
+            const list=ids.slice(offset,offset+20);
+            const {data}=await tx.collection(YOUTUBE_COLLECTIONS.TASKS)
+                .where({orgId,sourceVideoId:db.command.in(list)}).limit(list.length).get();
+            for(const task of data) {
+                const config=bindings.get(task.channelId);
+                if(!config || task.coachId!==config.coachId || !['authorized','draft_created'].includes(taskView(task,config).state))
+                    revoked.add(task.sourceVideoId);
             }
-        } else configs.push((await coachBinding(tx,params.coachId)).config);
+        }
+        return revoked;
+    }
+    async function list(tx,params,worker) {
+        const {configs,issues}=worker?await workerChannels(tx):{configs:[(await coachBinding(tx,params.coachId)).config],issues:[]};
         const page=params.page??1,pageSize=params.pageSize??50;
         if (!Number.isSafeInteger(page)||page<1||!Number.isInteger(pageSize)||pageSize<1||pageSize>100)
             throw fail('YOUTUBE_INPUT_INVALID','分页参数无效');
         const catalog=worker && params.supportsCatalogSampling===true && catalogDemand;
         // Even an empty directory needs the run ID to acknowledge that its scan is exhausted.
         const ordered=!!catalog && params.supportsChannelSequence===true;
-        const catalogFields=ordered?{supportsChannelSequence:true,catalogDemand:await catalogDemand(tx)}:catalog?{catalogDemand:null}:{};
+        const scope=ordered && params.supportsEligibleScopes===true?await searchScopes(tx,configs):null;
+        const catalogFields={...(worker?{supportsHandleResolution:true}:{}),...(ordered?
+            {supportsChannelSequence:true,catalogDemand:await catalogDemand(tx,undefined,undefined,false,!!scope,scope)}:
+            catalog?{catalogDemand:null}:{})};
         if (worker && !configs.length) return {success:true,orgId,configs:[],tasks:[],issues,total:0,page,pageSize,aiClassificationEnabled:true,...catalogFields};
         // Page in stable channel/source order, excluding revoked/invalid
         // bindings from both totals and rows, without an unbounded IN filter.
@@ -316,14 +380,18 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const result={success:true,orgId,tasks,total,page,pageSize};
         return worker?{...result,configs:configs.map(c=>presentConfig(c,true)),issues,aiClassificationEnabled:true,...catalogFields}:{...result,config:presentConfig(configs[0])};
     }
-    async function avatarBindings(tx) {
+    async function coachPage(tx,after,limit,linkedOnly) {
+        const filter=linkedOnly?{externalLinks:db.command.elemMatch({platform:'youtube'})}:{};
+        if(after)filter._id=db.command.gt(after);
+        let query=tx.collection('plaza_coaches').where(filter).orderBy('_id','asc').limit(limit);
+        if(query.field)query=query.field({_id:true,id:true,orgId:true,externalLinks:true,avatarURL:true,deleted:true,revision:true});
+        return (await query.get()).data;
+    }
+    async function channelBindings(tx,linkedOnly=false) {
         const candidates=[], byId=new Map(),byChannel=new Map();
         let after='';
         for(;;) {
-            const filter=after?{_id:db.command.gt(after)}:{};
-            let query=tx.collection('plaza_coaches').where(filter).orderBy('_id','asc').limit(100);
-            if(query.field)query=query.field({_id:true,id:true,orgId:true,externalLinks:true,avatarURL:true,deleted:true});
-            const {data}=await query.get();
+            const data=await coachPage(tx,after,100,linkedOnly);
             for(const coach of data) {
                 if(coach.deleted||typeof coach.id!=='string'||!coach.id.trim()||coach.id.length>160)continue;
                 byId.set(coach.id,(byId.get(coach.id)||0)+1);
@@ -338,8 +406,79 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         }
         return candidates.filter(c=>byId.get(c.coachId)===1&&byChannel.get(c.channelId)===1);
     }
+    function handleJob(coach) {
+        if(!coach || coach.deleted || (coach.orgId && coach.orgId!==orgId) ||
+            typeof coach.id!=='string' || !coach.id.trim() || coach.id.length>160 || !Array.isArray(coach.externalLinks))return null;
+        const links=coach.externalLinks.filter(l=>l?.platform==='youtube');
+        if(links.length!==1 || linkedChannel(coach))return null;
+        const handle=handleFromUrl(links[0].url);
+        if(!handle)return null;
+        return {coachId:coach.id,handle,sourceUrl:new URL('/'+handle,'https://www.youtube.com').href,
+            jobKey:key(orgId,[coach._id,coach.id,links[0].url,coach.revision??null])};
+    }
+    async function handleJobs(tx,params) {
+        const after=params.after??'',limit=params.limit??20;
+        if(typeof after!=='string'||after.length>256||/[\u0000-\u001f\u007f]/u.test(after)||!Number.isInteger(limit)||limit<1||limit>100)
+            throw fail('YOUTUBE_INPUT_INVALID','频道解析任务分页参数无效');
+        const rows=await coachPage(tx,after,limit,true);
+        return {success:true,orgId,jobs:rows.map(handleJob).filter(Boolean),nextAfter:rows.length===limit?rows.at(-1)._id:''};
+    }
+    async function confirmUniqueHandle(tx,coach,handle,channelId) {
+        let after='';
+        for(;;){
+            const rows=await coachPage(tx,after,100,true);
+            for(const other of rows){
+                if(other._id===coach._id || other.deleted || (other.orgId && other.orgId!==orgId))continue;
+                for(const link of other.externalLinks||[]){
+                    if(link?.platform!=='youtube')continue;
+                    if(handleFromUrl(link.url)?.toLowerCase()===handle.toLowerCase() || linkedChannel({externalLinks:[link]})===channelId)
+                        throw fail('YOUTUBE_BINDING_CONFLICT','其他教练已登记相同账号或频道');
+                }
+            }
+            if(rows.length<100)break;
+            after=rows.at(-1)._id;
+        }
+        const saved=await get(configRef(tx,channelId));
+        if(!saved){
+            // Two different handles resolved concurrently can refer to the same UC ID.
+            // Claim the same channel document transactionally with the coach link.
+            await configRef(tx,channelId).set(initialConfig(coach.id,channelId));
+            return;
+        }
+        if(saved.coachId!==coach.id || saved.channelId!==channelId || saved.orgId!==orgId)
+            throw fail('YOUTUBE_BINDING_CONFLICT','这个频道已绑定其他教练');
+        const prior=coach.youtubeHandleResolution;
+        if(prior?.channelId===channelId && handleFromUrl(prior.sourceUrl)?.toLowerCase()===handle.toLowerCase())return;
+        const hasGrant=kinds.some(k=>saved.authorizedNew?.[k]||historyFields.some(f=>saved[f]?.[k]));
+        const previous=await tx.collection(YOUTUBE_COLLECTIONS.TASKS).where({orgId,channelId}).limit(1).get();
+        if(hasGrant || previous.data.length)throw fail('YOUTUBE_BINDING_CONFLICT','此频道已有采集许可或任务，请核对原绑定后使用固定频道链接');
+    }
+    async function resolveHandle(tx,params) {
+        const {coachId,sourceUrl,jobKey,channelId,channelUrl}=params,handle=handleValue(params.handle);
+        if(typeof coachId!=='string'||!coachId.trim()||coachId.length>160 || !handle ||
+            sourceUrl!==new URL('/'+handle,'https://www.youtube.com').href ||
+            handleValue(params.verifiedHandle)?.toLowerCase()!==handle.toLowerCase() ||
+            typeof jobKey!=='string'||!/^[0-9a-f]{32}$/.test(jobKey) ||
+            typeof channelId!=='string'||!/^UC[\w-]{22}$/.test(channelId) || channelUrl!=='https://www.youtube.com/channel/'+channelId)
+            throw fail('YOUTUBE_INPUT_INVALID','频道解析凭据与原账号不匹配');
+        const {data}=await tx.collection('plaza_coaches').where({id:coachId}).limit(2).get();
+        if(data.length!==1 || data[0].deleted || (data[0].orgId && data[0].orgId!==orgId))
+            throw fail('YOUTUBE_BINDING_CONFLICT','教练已变更或归属不唯一');
+        const coach=data[0],result={success:true,orgId,coachId,channelId,resolved:false};
+        const prior=coach.youtubeHandleResolution;
+        if(prior?.jobKey===jobKey && prior.channelId===channelId && prior.sourceUrl===sourceUrl && linkedChannel(coach)===channelId)
+            return result;
+        const current=handleJob(coach);
+        if(!current || current.jobKey!==jobKey || current.sourceUrl!==sourceUrl || current.handle!==handle)
+            throw fail('YOUTUBE_BINDING_CONFLICT','待解析频道已变更，请重新读取');
+        await confirmUniqueHandle(tx,coach,handle,channelId);
+        const externalLinks=coach.externalLinks.map(l=>l?.platform==='youtube'?{...l,url:channelUrl}:l);
+        const patch={externalLinks,revision:(Number(coach.revision)||0)+1,youtubeHandleResolution:{jobKey,sourceUrl,channelId,verifiedAt:now()}};
+        await tx.collection('plaza_coaches').doc(coach._id).update(patch);
+        return {...result,resolved:true};
+    }
     async function avatarJob(tx,coachId,channelId) {
-        const target=(await avatarBindings(tx)).find(c=>c.coachId===coachId&&c.channelId===channelId);
+        const target=(await channelBindings(tx)).find(c=>c.coachId===coachId&&c.channelId===channelId);
         if(!target)throw fail('YOUTUBE_BINDING_CONFLICT','头像对应的教练或频道已变更');
         return target;
     }
@@ -347,7 +486,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if(params.orgId!==orgId)throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
         const tx=fn=>authorizedTransaction(actor,'youtube.import',fn);
         if(name==='ListYouTubeAvatarJobs') {
-            const bindings=await tx(avatarBindings);
+            const bindings=await tx(tr=>channelBindings(tr));
             const jobs=bindings.filter(c=>!c.hasAvatar).map(({coachId,channelId})=>({coachId,channelId}));
             return {success:true,orgId,jobs};
         }
@@ -368,6 +507,10 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     async function handle(name,params,actor) {
         requireOrg(params);
         if (!Object.hasOwn(YOUTUBE_ACTIONS,name)) throw fail('UNKNOWN_ACTION','未知 YouTube 操作');
+        if(name==='ListYouTubeHandleJobs'||name==='ResolveYouTubeHandle'){
+            if(params.orgId!==orgId)throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
+            return authorizedTransaction(actor,'youtube.import',tx=>name==='ListYouTubeHandleJobs'?handleJobs(tx,params):resolveHandle(tx,params));
+        }
         if(name==='ListYouTubeAvatarJobs'||name==='FillYouTubeAvatar')return handleAvatar(name,params,actor);
         return authorizedTransaction(actor,YOUTUBE_ACTIONS[name],(tx,current)=>{
             if (name==='SaveYouTubeChannelConfig') return save(tx,params,current);
@@ -375,6 +518,6 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             return list(tx,params,name==='GetYouTubeCollectorManifest');
         });
     }
-    return {handle,authorizedVideo,canAutoPublishCatalog,markDraft,usableCategory};
+    return {handle,authorizedVideo,canAutoPublishCatalog,markDraft,usableCategory,searchScopes,revokedSources};
 }
 module.exports={createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS};

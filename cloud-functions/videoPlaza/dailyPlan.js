@@ -6,6 +6,7 @@ const {createHash,randomBytes} = require('crypto');
 const STATE = 'plaza_content_state';
 const defaults = {enabled:false,total:10,youtubePercent:40,startTime:'09:00',revision:0};
 const onlineWindow = 12 * 60 * 1000;
+const channelRescanInterval = 5 * 60 * 1000;
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0,40);
 const slotKey = (platform,source) => hash(platform+':'+source);
 const failure = (code,message) => Object.assign(new Error(message),{code});
@@ -64,7 +65,7 @@ function view(day) {
         if(item.phase==='verified')completed[item.platform]++;
         else inFlight[item.platform]++;
     }
-    const {slots,scannedCoaches,catalogSelections,catalogReadySelections,catalogReadyAt,deliveryHash,...rest}=day;
+    const {slots,scannedCoaches,catalogSelections,catalogReadySelections,catalogReadyAt,catalogGrantCheckKey,deliveryHash,...rest}=day;
     const missing=remainingByPlatform(day,completed,false);
     const shortfall=day.countMode==='platform'?missing.douyin+missing.youtube:
         Math.max(0,day.goal.douyin+day.goal.youtube-completed.douyin-completed.youtube);
@@ -90,7 +91,7 @@ function balance(day,online,heartbeat) {
     day.reason=notes.join('。');
     return used;
 }
-function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=false}) {
+function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=false,searchScopes,revokedSources}) {
     const ref=(tx,id)=>tx.collection(STATE).doc(id);
     const read=async(tx,id)=>{
         const record=await optional(ref(tx,id));
@@ -117,19 +118,39 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const pointer=await read(tx,'latest_manual_run');
         return pointer ? read(tx,pointer.runId) : null;
     }
+    async function reconcileGrants(tx,run,scope) {
+        if(!revokedSources || run?.state!=='running')return false;
+        const reserves=Object.values(run.slots).filter(s=>s.platform==='youtube' && s.phase==='reserved');
+        const unclaimed=(run.catalogReadySelections||[]).filter(id=>!run.slots[slotKey('youtube',id)]);
+        if(!reserves.length && !unclaimed.length)return false;
+        scope=scope||await searchScopes(tx);
+        if(run.catalogGrantCheckKey===scope.grantKey)return false;
+        const ids=[...new Set([...unclaimed,...reserves.map(s=>s.source)])];
+        const revoked=await revokedSources(tx,ids,scope.configs);
+        if(revoked.size) {
+            run.catalogReadySelections=(run.catalogReadySelections||[]).filter(id=>!revoked.has(id));
+            for(const slot of reserves)if(revoked.has(slot.source))delete run.slots[slotKey('youtube',slot.source)];
+        }
+        run.catalogGrantCheckKey=scope.grantKey;
+        return true;
+    }
     // Catalog selections are operator-visible source references, separate from download slots.
     // Claim against the same run document so two collectors cannot oversample it.
-    async function catalogDemand(tx,expectedRunId,sourceId,authorized=false) {
+    async function catalogDemand(tx,expectedRunId,sourceId,authorized=false,scoped=false,scope=null,expectedScopeKey) {
         const {day,settings,heartbeat,online}=await context(tx);
         const manual=await latestManual(tx);
         const scheduled=settings.enabled && now()<closeAt(day.date)?day:null;
         const runs=[scheduled,manual].filter(run=>run?.state==='running');
+        for(const run of runs)if(await reconcileGrants(tx,run,scope))await put(tx,run.runId||dailyId(run.date),run);
         const activeIds=new Set(runs.flatMap(run=>Object.values(run.slots||{}).filter(s=>
             s.platform==='youtube' && ['reserved','uploading'].includes(s.phase)).map(s=>s.source)));
-        let ready=online && heartbeat.scanned?Math.max(0,heartbeat.available-activeIds.size):0;
+        const owned=new Set(runs.flatMap(run=>(run.catalogReadySelections||[]).filter(id=>!run.slots[slotKey('youtube',id)])));
+        let ready=online && heartbeat.scanned?Math.max(0,heartbeat.available-activeIds.size-owned.size):0;
+        const offers=[];
         for(const run of runs){
             const runId=run.runId||run.date;
-            if(run.catalogExhaustedAt)continue;
+            const waitingForRescan=!!run.catalogExhaustedAt && (isManualRun(runId)||now()-run.catalogExhaustedAt<channelRescanInterval);
+            if(waitingForRescan&&!scoped)continue;
             const {completed,inFlight}=view(run);
             const used=Object.fromEntries(platforms.map(p=>[p,completed[p]+inFlight[p]]));
             const need=remainingByPlatform(run,used,true).youtube;
@@ -138,15 +159,29 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             // Previously selected licensed titles also appear in available capacity.
             // Attribute them once, then reserve carry-over capacity for unmatched slots.
             const selectedReady=(run.catalogReadySelections||[]).filter(id=>!run.slots[slotKey('youtube',id)]).length;
-            const ownReady=Math.min(ready,selectedReady);
-            ready-=ownReady;
-            const licensed=Math.min(Math.max(0,need-unreserved),ready);
+            const licensed=Math.min(Math.max(0,need-(scoped?selectedReady:unreserved)),ready);
             ready-=licensed;
             if(expectedRunId && expectedRunId!==runId)continue;
-            const remaining=Math.max(0,need-unreserved-licensed);
+            let remaining=Math.max(0,need-unreserved-licensed),scopeKey,eligibleScopes;
+            if(scoped && need>0) {
+                scope=scope||await searchScopes(tx);
+                scopeKey=scope.allKey;
+                if(!remaining && Object.keys(scope.eligibleScopes).length) {
+                    remaining=Math.max(0,need-selectedReady-licensed);
+                    scopeKey=scope.eligibleKey;
+                    eligibleScopes=scope.eligibleScopes;
+                }
+                if(run.catalogExhaustedAt && (run.catalogExhaustedBaseKey||run.catalogExhaustedScopeKey)===scopeKey) {
+                    if(waitingForRescan)continue;
+                    // A channel can publish again before today's settlement. Give Windows a fresh exhaustion cursor.
+                    scopeKey=hash(scopeKey+':'+run.catalogExhaustedAt).slice(0,32);
+                }
+                if(expectedScopeKey!==undefined && expectedScopeKey!==scopeKey)return null;
+            }
             if(!remaining)continue;
             if(sourceId) {
                 if(selected.includes(sourceId))return null;
+                if(eligibleScopes&&!authorized)return {outsideGrant:true};
                 run.catalogSelections=[...selected,sourceId];
                 if(authorized){
                     run.catalogReadySelections=[...(run.catalogReadySelections||[]),sourceId];
@@ -154,9 +189,18 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 }
                 await put(tx,run.runId||dailyId(run.date),run);
             }
-            return {runId,remaining};
+            const offer={runId,remaining,...(scopeKey?{scopeKey}:{}),...(eligibleScopes?{eligibleScopes}:{})};
+            if(expectedRunId || !scoped)return offer;
+            offers.push(offer);
         }
-        return null;
+        if(offers.length<2)return offers[0]||null;
+        const previous=await read(tx,'catalog_scan_turn');
+        // Manifest pagination and the follow-up submit read must see the same choice within one station poll.
+        const current=offers.find(o=>o.runId===previous?.runId);
+        if(current && previous.until>now())return current;
+        const next=offers.find(o=>o.runId!==previous?.runId)||offers[0];
+        await put(tx,'catalog_scan_turn',{runId:next.runId,until:now()+Math.floor(channelRescanInterval/2)});
+        return next;
     }
     // A discovery queued by the old scheduler also needs an active Douyin
     // allocation before a worker starts fetching an author's pages.
@@ -210,6 +254,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const heartbeat=await read(tx,'daily_windows')||{};
         const online=heartbeat.ready===true&&now()-heartbeat.seenAt<=onlineWindow;
         const before=JSON.stringify(day);
+        await reconcileGrants(tx,day);
         if(!online)for(const [k,item] of Object.entries(day.slots))
             if(item.platform==='youtube' && item.phase==='reserved')delete day.slots[k];
         balance(day,online,heartbeat);
@@ -221,8 +266,10 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         else if(checkExhaustion && !inFlight.douyin && !inFlight.youtube){
             const done=view(day).completed;
             const noDouyin=done.douyin>=day.allocated.douyin||day.douyinExhausted;
-            const catalogChecked=!heartbeat.supportsCatalogSampling || day.catalogExhaustedAt ||
+            let catalogChecked=!heartbeat.supportsCatalogSampling || day.catalogExhaustedAt ||
                 (day.catalogSelections||[]).length>=day.goal.youtube;
+            if(catalogChecked && heartbeat.supportsEligibleScopes && !heartbeat.available && done.youtube<day.goal.youtube)
+                catalogChecked=!await catalogDemand(tx,runId,undefined,false,true);
             const responding=online || (heartbeat.supportsCatalogSampling && now()-heartbeat.seenAt<=onlineWindow);
             const freshScan=!day.catalogReadyAt || (online && heartbeat.seenAt>day.catalogReadyAt);
             const noYouTube=done.youtube>=day.allocated.youtube||
@@ -237,6 +284,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const ctx=await context(tx,date),{settings,day,stored,online,heartbeat}=ctx;
         const before=JSON.stringify(day);
         if(stored?.state==='settled')return {...ctx,result:null};
+        await reconcileGrants(tx,day);
         // A plan first enabled after today's cutoff starts tomorrow. Creating a
         // retrospective waiting ledger here would mail a fictitious shortfall.
         if(!stored&&now()>=closeAt(day.date))return {...ctx,result:null};
@@ -321,13 +369,22 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             throw failure('INVALID_HEARTBEAT','采集机可用状态无效');
         const exhausted=params.catalogExhaustedRunId;
         const support=params.supportsCatalogSampling===true;
-        if(support && params.supportsChannelSequence===true && params.scanned && isManualRun(exhausted)){
+        const scoped=support && params.supportsChannelSequence===true && params.supportsEligibleScopes===true;
+        if(scoped && params.scanned && (isManualRun(exhausted)||exhausted===dateAt(now()))) {
+            const scope=await searchScopes(tx);
+            const demand=await catalogDemand(tx,exhausted,undefined,false,true,scope);
+            if(demand && demand.scopeKey===params.catalogExhaustedScopeKey){
+                const id=isManualRun(exhausted)?exhausted:dailyId(exhausted), run=await read(tx,id);
+                if(run?.state==='running')await put(tx,id,{...run,catalogExhaustedAt:now(),catalogExhaustedScopeKey:demand.scopeKey,
+                    catalogExhaustedBaseKey:demand.eligibleScopes?scope.eligibleKey:scope.allKey});
+            }
+        } else if(!scoped && support && params.supportsChannelSequence===true && params.scanned && isManualRun(exhausted)){
             const run=await latestManual(tx);
             if(run?.runId===exhausted && run.state==='running' && !run.catalogExhaustedAt)
                 await put(tx,exhausted,{...run,catalogExhaustedAt:now()});
         }
         await put(tx,'daily_windows',{seenAt:now(),ready:params.ready,scanned:params.scanned,available:params.available,
-            ...(support?{supportsCatalogSampling:true}:{})});
+            ...(support?{supportsCatalogSampling:true}:{}),...(scoped?{supportsEligibleScopes:true}:{})});
         return {dailyManaged:requireManagedYouTube||!!(await read(tx,'daily_settings')),day:dateAt(now())};
     }
     async function reserve(tx,platform,source,preferredRunId) {
@@ -353,8 +410,17 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             return true;
         };
         // Newly discovered manual candidates prefer their originating run. An
-        // overlapping scheduled day can still claim excess unreserved sources.
+        // overlapping run can claim carry-over sources after the original run has closed.
         const preferManual=manual?.state==='running' && manual.runId===preferredRunId;
+        if(platform==='youtube' && preferManual && manual.catalogSelections?.includes(source)){
+            const {result}=await changeManual(tx,manual.runId,admit);
+            return grant(!!result,manual.runId);
+        }
+        if(platform==='youtube' && day.state==='running' && settings.enabled && now()<closeAt(day.date) &&
+            day.date===preferredRunId && day.catalogSelections?.includes(source)){
+            const {result}=await change(tx,{mutate:admit});
+            return grant(!!result,day.date);
+        }
         if(preferManual && (await changeManual(tx,manual.runId,admit)).result)return grant(true,manual.runId);
         if(settings.enabled && now()<closeAt(day.date) && day.state==='running'){
             const {result}=await change(tx,{mutate:admit});

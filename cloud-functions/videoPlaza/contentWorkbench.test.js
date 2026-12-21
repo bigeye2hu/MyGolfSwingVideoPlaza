@@ -171,6 +171,164 @@ test('catalog sampling is opt-in, run-limited, idempotent and distinct from medi
     assert.equal((await manifest()).catalogDemand,null);
 });
 
+test('a full reference list can still find eligible works without allowing extra downloads or unbounded references',async()=>{
+    const {f,identity,call}=await youtubeFixture({requireManagedYouTube:true});
+    const flags={supportsChannelSequence:true,supportsCatalogSampling:true,supportsEligibleScopes:true};
+    const none={videos:false,shorts:false},videos={videos:true,shorts:false};
+    const eligibleId='UC'+'g'.repeat(22);
+    const op=(name,params)=>f.call(name,params,f.owner.token);
+    await f.db.collection('plaza_coaches').doc('second').set({id:'second',externalLinks:[{platform:'youtube',url:'https://www.youtube.com/channel/'+eligibleId}]});
+    await op('SaveYouTubeChannelConfig',{coachId:'second',expectedRevision:0,authorizedNew:none,scopes:videos,
+        appHistoryGrant:{...videos,evidence:'explicit fixture agreement',includeFuture:true}});
+    await op('SaveDailyPlan',{enabled:false,douyinCount:0,youtubeCount:1,startTime:'09:00',expectedRevision:0});
+    const {execution:{runId}}=await op('RunDailyPlan',{requestId:'independent-rights-budget'});
+    const heartbeat=more=>call('HeartbeatYouTubeCollector',{...flags,orgId:'test-org',scanned:true,ready:true,available:0,...more});
+    const manifest=()=>call('GetYouTubeCollectorManifest',flags);
+    const pick=(channelId,sourceVideoId,revision,scopeKey)=>call('ConfirmYouTubeDiscovery',{...flags,runId,selection:'catalog',catalogOrder:'channel_sequence',
+        kind:'videos',title:'Lesson',channelId,sourceVideoId,configRevision:revision,catalogScopeKey:scopeKey});
+    await heartbeat({});
+    const initial=(await manifest()).catalogDemand;
+    assert.equal(initial.eligibleScopes,undefined);
+    assert.equal((await pick(identity.channelId,'Waiting0001',0,initial.scopeKey)).task.state,'awaiting_rights');
+    await f.service.dailyTick();
+    const filtered=(await manifest()).catalogDemand;
+    assert.deepEqual(filtered.eligibleScopes,{[eligibleId]:videos});
+    assert.equal(filtered.remaining,1);
+    assert.notEqual(filtered.scopeKey,initial.scopeKey);
+    await heartbeat({catalogExhaustedRunId:runId,catalogExhaustedScopeKey:initial.scopeKey});
+    assert.equal((await pick(identity.channelId,'Waiting0002',0,filtered.scopeKey)).catalogResult,'outside_grant');
+    assert.equal((await manifest()).total,1);
+    assert.equal((await pick(eligibleId,'Allowed0001',1,initial.scopeKey)).catalogResult,'quota_full');
+    assert.equal((await pick(eligibleId,'Allowed0001',1,filtered.scopeKey)).task.state,'authorized');
+    assert.equal((await manifest()).catalogDemand,null);
+    assert.equal((await pick(eligibleId,'Allowed0002',1,filtered.scopeKey)).catalogResult,'quota_full');
+    assert.equal((await manifest()).total,2);
+    assert.equal((await op('GetDailyPlan',{})).manualRun.completed.youtube,0);
+});
+
+test('an exhausted scheduled catalog checks for new releases at the next five-minute scan',async()=>{
+    const {f,call}=await youtubeFixture({requireManagedYouTube:true});
+    const flags={supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true};
+    const heartbeat=more=>call('HeartbeatYouTubeCollector',{orgId:'test-org',ready:true,scanned:true,available:0,...flags,...more});
+    const demand=async()=>(await call('GetYouTubeCollectorManifest',flags)).catalogDemand;
+    await f.call('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:1,startTime:'08:00',expectedRevision:0},f.owner.token);
+    await heartbeat({});
+    await f.service.dailyTick();
+    const original=await demand();
+    assert.match(original.runId,/^\d{4}-\d\d-\d\d$/);
+    await heartbeat({catalogExhaustedRunId:original.runId,catalogExhaustedScopeKey:original.scopeKey});
+    f.advance(299999);
+    assert.equal(await demand(),null);
+    f.advance(1);
+    const next=await demand();
+    assert.equal(next.runId,original.runId);
+    assert.notEqual(next.scopeKey,original.scopeKey);
+    await heartbeat({catalogExhaustedRunId:original.runId,catalogExhaustedScopeKey:original.scopeKey});
+    assert.deepEqual(await demand(),next);
+});
+
+test('revoking a catalog grant frees only unstarted work and keeps the source and started upload receipts',async()=>{
+    const flags={supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true};
+    const none={videos:false,shorts:false},videos={videos:true,shorts:false};
+    const app={...videos,includeFuture:true,evidence:'fixture channel grant'};
+    for(const stage of ['selected','reserved','uploading','checking']) {
+        const {f,identity,call,params}=await youtubeFixture({requireManagedYouTube:true});
+        const other='UC'+'g'.repeat(22),original='Accepted001';
+        const op=(n,v)=>f.call(n,v,f.owner.token);
+        const beat=available=>call('HeartbeatYouTubeCollector',{orgId:'test-org',ready:true,scanned:true,available,...flags});
+        const demand=async()=>(await call('GetYouTubeCollectorManifest',flags)).catalogDemand;
+        const use=(coachId,expectedRevision,appHistoryGrant)=>op('SaveYouTubeChannelConfig',{coachId,expectedRevision,scopes:videos,authorizedNew:none,categoryId:'slice',appHistoryGrant});
+        await f.db.collection('plaza_coaches').doc('second').set({id:'second',externalLinks:[{platform:'youtube',url:'https://www.youtube.com/channel/'+other}]});
+        await use('coach-one',0,app);await use('second',0,app);
+        await op('SaveDailyPlan',{enabled:false,douyinCount:0,youtubeCount:1,startTime:'08:00',expectedRevision:0});
+        const {execution:{runId}}=await op('RunDailyPlan',{requestId:'revoke-at-'+stage});
+        const pick=(channelId,sourceVideoId,scopeKey)=>call('ConfirmYouTubeDiscovery',{...flags,channelId,sourceVideoId,runId,selection:'catalog',
+            catalogOrder:'channel_sequence',configRevision:1,kind:'videos',title:'Test lesson',catalogScopeKey:scopeKey});
+        await beat(0);await pick(identity.channelId,original,(await demand()).scopeKey);
+        const lease={orgId:'test-org',channelId:identity.channelId,sourceVideoId:original};
+        if(stage!=='selected'){await beat(1);assert.equal((await call('ClaimYouTubeDailySlot',lease)).day,runId);}
+        const started=stage==='uploading'||stage==='checking';
+        if(started)await call('GetYouTubeUploadSignature',lease);
+        if(stage==='checking')await call('CommitYouTubeDraft',{...params,...lease});
+        await use('coach-one',1,{...none,evidence:''});
+        f.advance(1);await beat(0);await f.service.dailyTick();
+        const remaining=await demand(),manual=(await op('GetDailyPlan',{})).manualRun;
+        assert.equal(manual.state,'running',stage);assert.equal(manual.completed.youtube,0,stage);
+        assert.equal(manual.inFlight.youtube,started?1:0,stage);
+        assert.equal(manual.catalogSelected,1);
+        const config=await op('GetYouTubeChannelConfig',{coachId:'coach-one'});
+        assert.equal(config.tasks[0].state,stage==='checking'?'draft_created':'awaiting_rights');
+        if(stage!=='checking')await assert.rejects(call('GetYouTubeUploadSignature',lease),{code:'YOUTUBE_NOT_AUTHORIZED'});
+        if(started) {
+            assert.equal(remaining,null);
+            assert.ok((await f.rows(COLLECTIONS.STATE)).some(r=>r.source===original && r.date===runId));
+            if(stage==='checking'){
+                await f.completeMedia();
+                const completed=(await op('GetDailyPlan',{})).manualRun;
+                assert.equal(completed.completed.youtube,1);
+                assert.equal(completed.state,'completed');
+                assert.equal(isPublicVideo((await f.rows('plaza_videos'))[0]),false);
+            }
+        }else{
+            assert.deepEqual(remaining.eligibleScopes,{[other]:videos});
+            assert.equal((await pick(other,'Allowed0001',remaining.scopeKey)).task.state,'authorized');
+        }
+    }
+});
+
+test('five-minute Windows polls share scheduled and independent catalog work without double spending either run',async()=>{
+    const {f,call}=await youtubeFixture({requireManagedYouTube:true});
+    const flags={supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true};
+    const op=(n,v)=>f.call(n,v,f.owner.token);
+    const heartbeat=more=>call('HeartbeatYouTubeCollector',{orgId:'test-org',ready:true,scanned:true,available:0,...flags,...more});
+    const demand=async()=>(await call('GetYouTubeCollectorManifest',flags)).catalogDemand;
+    const plan={douyinCount:0,youtubeCount:1,startTime:'08:00'};
+    await op('SaveDailyPlan',{...plan,enabled:false,expectedRevision:0});
+    const {execution:{runId:manual}}=await op('RunDailyPlan',{requestId:'previous-night-manual'});
+    await heartbeat({});
+    await op('SaveDailyPlan',{...plan,enabled:true,expectedRevision:1});await f.service.dailyTick();
+    const first=await demand();
+    assert.match(first.runId,/^\d{4}-\d\d-\d\d$/);
+    assert.deepEqual(await demand(),first);
+    await heartbeat({catalogExhaustedRunId:first.runId,catalogExhaustedScopeKey:first.scopeKey});
+    f.advance(300001);await heartbeat({});await f.service.dailyTick();
+    const second=await demand();
+    assert.equal(second.runId,manual);assert.deepEqual(await demand(),second);
+    await heartbeat({catalogExhaustedRunId:manual,catalogExhaustedScopeKey:second.scopeKey});
+    await f.service.dailyTick();
+    assert.equal((await op('GetDailyPlan',{})).manualRun.state,'exhausted');
+    assert.equal((await demand()).runId,first.runId);
+});
+
+test('an active independent batch owns its selected title even when the scheduled day still has room',async()=>{
+    const {f,identity,call}=await youtubeFixture({requireManagedYouTube:true});
+    const flags={supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true};
+    const op=(n,v)=>f.call(n,v,f.owner.token), plan={douyinCount:0,youtubeCount:1,startTime:'08:00'};
+    const heartbeat=available=>call('HeartbeatYouTubeCollector',{orgId:'test-org',ready:true,scanned:true,available,...flags});
+    const demand=async()=>(await call('GetYouTubeCollectorManifest',flags)).catalogDemand;
+    const claim=sourceVideoId=>call('ClaimYouTubeDailySlot',{orgId:'test-org',channelId:identity.channelId,sourceVideoId});
+    await op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:0,scopes:{videos:true,shorts:false},authorizedNew:{videos:false,shorts:false},
+        appHistoryGrant:{videos:true,shorts:false,includeFuture:true,evidence:'fixture agreement'}});
+    await op('SaveDailyPlan',{...plan,enabled:false,expectedRevision:0});
+    const {execution:{runId:manual}}=await op('RunDailyPlan',{requestId:'origin-owns-candidate'});
+    await heartbeat(0);
+    const d=await demand();
+    await call('ConfirmYouTubeDiscovery',{...flags,...identity,sourceVideoId:'ManualWork1',kind:'videos',title:'Selected',
+        runId:manual,catalogScopeKey:d.scopeKey,configRevision:1,selection:'catalog',catalogOrder:'channel_sequence'});
+    await op('SelectYouTubeVideo',{coachId:'coach-one',sourceVideoId:'CarryOver01',kind:'videos'});
+    await call('ConfirmYouTubeDiscovery',{...identity,sourceVideoId:'CarryOver01',kind:'videos',title:'Earlier work',configRevision:1});
+    await heartbeat(2);
+    assert.equal((await claim('CarryOver01')).day,manual);
+    await op('SaveDailyPlan',{...plan,enabled:true,expectedRevision:1});
+    await f.service.dailyTick();
+    const next=await demand();
+    assert.notEqual(next.runId,manual);
+    assert.equal(next.remaining,1);
+    assert.equal((await claim('ManualWork1')).permitted,false);
+    const status=await op('GetDailyPlan',{});
+    assert.equal(status.day.inFlight.youtube,0);assert.equal(status.manualRun.inFlight.youtube,1);
+});
+
 test('an independent ordered batch keeps newly licensed catalog jobs available for the next Windows scan',async()=>{
     const {f,identity,call}=await youtubeFixture({requireManagedYouTube:true});
     const op=(name,params={})=>f.call(name,params,f.owner.token);

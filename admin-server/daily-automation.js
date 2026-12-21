@@ -204,5 +204,40 @@
     });
     return update('GetDailyPlan');
   }
+  const youtubeHome = 'https://www.youtube.com';
+  function parseChannel(value) {
+    const input = String(value || '').trim();
+    let id = /^UC[\w-]{22}$/.test(input) ? input : '', handle = '';
+    if (!id) {
+      try {
+        if (input.startsWith('@')) handle = input;
+        else {
+          if (/[\s\\]|(?:^|\/)(?:\.|%2e){1,2}(?=\/|[?#]|$)/i.test(input)) return null;
+          const address = /^(?:www\.|m\.)?youtube\.com\//i.test(input) ? 'https://' + input : input;
+          const url = new URL(address);
+          if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+              !['www.youtube.com','m.youtube.com','youtube.com'].includes(url.hostname)) return null;
+          const path = url.pathname.replace(/\/$/, '').replace(/\/(?:videos|shorts|featured|streams|playlists)$/, '');
+          id = path.match(/^\/channel\/(UC[\w-]{22})$/)?.[1];
+          if (!id) handle = decodeURIComponent(path.slice(1));
+        }
+        if (!id) {
+          handle = handle.normalize('NFC');
+          if (!/^@[\p{L}\p{M}\p{N}_.·-]{1,100}$/u.test(handle)) return null;
+        }
+      } catch (_) { return null; }
+    }
+    return {url: id ? youtubeHome+'/channel/'+id : new URL('/'+handle,youtubeHome).href, id: id || '', handle};
+  }
+  // Ignore labels added by the server and the different platform order used by the two forms.
+  function sameLinks(before,after) {
+    const fields = list => list.map(link => JSON.stringify([
+      link.platform, link.platform === 'youtube' ? (parseChannel(link.url)?.url || link.url || '') : link.url || '',
+      link.displayName || link.displayId || ''
+    ])).sort();
+    return JSON.stringify(fields(before)) === JSON.stringify(fields(after));
+  }
+  window.huibeiYouTubeChannel = {parse:parseChannel,sameLinks,
+    pending:'待 Windows 核对频道。采集机上线同步后，请刷新查看采集设置。'};
   window.huibeiDailyAutomation = {mount};
 })();

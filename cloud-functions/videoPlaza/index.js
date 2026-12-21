@@ -2301,11 +2301,26 @@ async function updateCoach(params) {
         return { success: false, error: '没有可更新的字段' };
     }
 
-    const { updated } = await db.collection(COLLECTIONS.COACHES)
-        .where({ id: coachId })
-        .update(updateData);
-
-    return { success: true, updated };
+    return db.runTransaction(async tx => {
+        const coaches = tx.collection(COLLECTIONS.COACHES);
+        const { data } = await coaches.where({ id: coachId }).limit(2).get();
+        if (data.length !== 1) return { success: false, error: '未找到唯一的教练资料，请刷新列表' };
+        const current = data[0];
+        const revision = Number(current.revision) || 0;
+        const conflict = { success: false, code: 'EDIT_CONFLICT', error: '教练资料已更新，请刷新后再保存' };
+        if (params.expectedRevision !== undefined && params.expectedRevision !== revision) return conflict;
+        if (updateData.externalLinks !== undefined) {
+            if (!Array.isArray(updateData.externalLinks)) return { success: false, error: '平台链接格式无效' };
+            // Older forms send their entire cached link list without a revision.
+            const channelId = current.youtubeHandleResolution?.channelId;
+            const verifiedUrl = channelId && 'https://www.youtube.com/channel/' + channelId;
+            const matches = link => link?.platform === 'youtube' && link.url === verifiedUrl;
+            if (params.expectedRevision === undefined && verifiedUrl &&
+                current.externalLinks?.some(matches) && !updateData.externalLinks.some(matches)) return conflict;
+        }
+        await coaches.doc(current._id).update({ ...updateData, revision: revision + 1 });
+        return { success: true, updated: 1 };
+    });
 }
 
 async function deleteCoach({ coachId }) {

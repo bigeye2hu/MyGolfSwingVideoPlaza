@@ -141,6 +141,89 @@ test('avatar collection spans pages, skips ambiguous identities, and requires a 
     await assert.rejects(f.call('ListYouTubeAvatarJobs',{},f.worker),{code:'YOUTUBE_SCOPE_MISMATCH'});
 });
 
+test('a paired collector resolves a Unicode coach handle once, preserves display fields and gains only default discovery',async()=>{
+    const f=await fixture(),api=f.make('isolated',null,{discoverLinkedChannels:true});
+    const orgId='isolated', coachId='fresh', channelId='UC'+'z'.repeat(22),handle='@教練·É';
+    const run=(n,p={},who=f.worker)=>api.handle(n,p,who);
+    await f.coach('new',coachId,'unused',{revision:4,bio:'original',externalLinks:[
+        {platform:'douyin',url:'https://example.test/douyin'},{platform:'youtube',url:'https://m.youtube.com/'+handle+'/videos?si=share',displayName:'展示账号'}]});
+    await f.coach('other','other','@other',{orgId:'other-org'});
+    await f.coach('removed','removed','@removed',{deleted:true});
+    await f.coach('invalid','invalid','https://www.youtube.com.evil.example/@bad');
+    const page=after=>run('ListYouTubeHandleJobs',{orgId,after,limit:1});
+    await assert.rejects(run('ListYouTubeHandleJobs',{}),{code:'YOUTUBE_SCOPE_MISMATCH'});
+    await assert.rejects(run('ListYouTubeHandleJobs',{orgId},f.manager),{code:'STAFF_FORBIDDEN'});
+    await assert.rejects(run('ListYouTubeHandleJobs',{orgId,limit:101}),{code:'YOUTUBE_INPUT_INVALID'});
+    const jobs=[];let cursor='';
+    do {const batch=await page(cursor);jobs.push(...batch.jobs);cursor=batch.nextAfter;}while(cursor);
+    assert.equal(jobs.length,1);
+    const [job]=jobs,channelUrl='https://www.youtube.com/channel/'+channelId;
+    assert.equal(job.handle,handle);
+    assert.equal(job.sourceUrl,new URL('/'+handle,'https://www.youtube.com').href);
+    const confirm=extra=>run('ResolveYouTubeHandle',{orgId,...job,channelId,channelUrl,verifiedHandle:'@教練·é',...extra});
+    for(const extra of [{channelUrl:'https://youtu.be/test'}, {verifiedHandle:'@错'}, {sourceUrl:channelUrl}])
+        await assert.rejects(confirm(extra),{code:'YOUTUBE_INPUT_INVALID'});
+    await assert.rejects(confirm({orgId:'foreign'}),{code:'YOUTUBE_SCOPE_MISMATCH'});
+    await assert.rejects(confirm({jobKey:'f'.repeat(32)}),{code:'YOUTUBE_BINDING_CONFLICT'});
+    assert.equal((await confirm()).resolved,true);assert.equal((await confirm()).resolved,false);
+    assert.deepEqual((await run('ListYouTubeHandleJobs',{orgId})).jobs,[]);
+    const [coach]=(await f.db.collection('plaza_coaches').where({id:coachId}).get()).data;
+    assert.equal(coach.bio,'original');assert.equal(coach.revision,5);
+    assert.deepEqual(coach.externalLinks,[{platform:'douyin',url:'https://example.test/douyin'},{platform:'youtube',url:channelUrl,displayName:'展示账号'}]);
+    const manifest=await run('GetYouTubeCollectorManifest',{orgId});
+    assert.equal(manifest.supportsHandleResolution,true);
+    const config=manifest.configs.find(c=>c.coachId===coachId);
+    assert.equal(config.channelId,channelId);assert.deepEqual(config.scopes,videos);assert.deepEqual(config.authorizedNew,none);
+    assert.equal(config.appHistoryGrant.videos,false);
+    assert.equal(manifest.total,0);
+});
+
+test('handle resolution rejects changed or ambiguous bindings and serializes competing aliases on one stable channel',async()=>{
+    const f=await fixture(),orgId='isolated',channelId='UC'+'k'.repeat(22);
+    const jobs=async()=>(await f.call('ListYouTubeHandleJobs',{orgId},f.worker)).jobs;
+    const resolve=(job,id=channelId)=>f.call('ResolveYouTubeHandle',{orgId,...job,verifiedHandle:job.handle,channelId:id,
+        channelUrl:'https://www.youtube.com/channel/'+id},f.worker);
+    await f.coach('c1','first','@Case');
+    const [stale]=await jobs();
+    await f.coach('c1','first','@Changed');
+    await assert.rejects(resolve(stale),{code:'YOUTUBE_BINDING_CONFLICT'});
+    await f.coach('c2','second','https://www.youtube.com/@CHANGED');
+    const duplicate=(await jobs()).find(j=>j.coachId==='first');
+    await assert.rejects(resolve(duplicate),{code:'YOUTUBE_BINDING_CONFLICT'});
+    await f.coach('c2','second','@otherAlias');
+    const next=await jobs();
+    await assert.rejects(resolve(next[0],'UCbbbbbbbbbbbbbbbbbbbbbb'),{code:'YOUTUBE_BINDING_CONFLICT'});
+    const results=await Promise.allSettled(next.map(j=>resolve(j)));
+    assert.equal(results.filter(r=>r.status==='fulfilled'&&r.value.resolved).length,1);
+    assert.equal(results.filter(r=>r.status==='rejected'&&r.reason.code==='YOUTUBE_BINDING_CONFLICT').length,1);
+    const [pending]=await jobs();
+    await f.db.collection('plaza_coaches').doc(pending.coachId==='first'?'c1':'c2').update({deleted:true});
+    await assert.rejects(resolve(pending),{code:'YOUTUBE_BINDING_CONFLICT'});
+});
+
+test('rechecking the same verified coach keeps its explicit settings; a new alias cannot revive an unverified historical grant',async()=>{
+    const f=await fixture(),orgId='isolated',id='UC'+'j'.repeat(22),owner={...f.manager,role:'owner'};
+    const jobs=async()=>(await f.call('ListYouTubeHandleJobs',{orgId},f.worker)).jobs;
+    const resolve=(job,channelId=id)=>f.call('ResolveYouTubeHandle',{orgId,...job,verifiedHandle:job.handle,channelId,
+        channelUrl:'https://www.youtube.com/channel/'+channelId},f.worker);
+    const app={...videos,evidence:'explicit coach agreement',includeFuture:true};
+    const save=(coachId,expectedRevision)=>f.call('SaveYouTubeChannelConfig',{coachId,scopes:videos,authorizedNew:none,appHistoryGrant:app,expectedRevision},owner);
+    await f.coach('new','accepted','@Favorite');
+    await resolve((await jobs())[0]);
+    const ref=f.db.collection('plaza_coaches').doc('new');
+    assert.equal((await ref.get()).data[0].revision,1);
+    await save('accepted',0);
+    await ref.update({externalLinks:[{platform:'youtube',url:'https://m.youtube.com/@favorite/videos'}]});
+    await resolve((await jobs())[0]);
+    assert.equal((await ref.get()).data[0].revision,2);
+    const config=(await f.call('GetYouTubeChannelConfig',{coachId:'accepted'})).config;
+    assert.equal(config.revision,1);assert.deepEqual(config.appHistoryGrant,app);
+    await save(coachId,0);
+    await f.coach('ca',coachId,'@differentEntry');
+    await assert.rejects(resolve((await jobs())[0],channelId),{code:'YOUTUBE_BINDING_CONFLICT'});
+    assert.equal((await f.db.collection('plaza_coaches').doc('ca').get()).data[0].externalLinks[0].url,'@differentEntry');
+});
+
 test('avatar fill validates an image and rechecks the binding and manual avatar after storage',async()=>{
     const f=await fixture(),orgId='isolated';
     const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmT8AAAAASUVORK5CYII=';
@@ -177,6 +260,35 @@ test('a new canonical stable channel appears in the collector manifest without c
     const result=await f.call('SaveYouTubeChannelConfig',{coachId:'third',scopes:videos,authorizedNew:videos,expectedRevision:0,categoryId:'driver'});
     assert.equal(result.config.channelId,id);
     assert.equal((await f.manifest()).configs[0].channelUrl,'https://www.youtube.com/channel/'+id);
+});
+
+test('a production coach binding immediately enables discovery only and explicit scopes survive future polls',async()=>{
+    const f=await fixture(),id='UC'+'n'.repeat(22),coach='new-coach',runId='2026-12-22';
+    const api=f.make('isolated',null,{discoverLinkedChannels:true,existingSource:async()=>false,catalogDemand:async()=>({runId,remaining:1})});
+    const manifest=()=>api.handle('GetYouTubeCollectorManifest',{supportsCatalogSampling:true,supportsChannelSequence:true},f.worker);
+    const grant=()=>f.db.runTransaction(tx=>api.authorizedVideo(tx,{channelId:id,sourceVideoId}));
+    await f.coach('new',coach,'https://www.youtube.com/channel/'+id);
+    const linked=await manifest(),defaults=linked.configs.find(c=>c.channelId===id);
+    assert.equal(defaults.coachId,coach);
+    assert.deepEqual(defaults.scopes,videos);
+    assert.deepEqual(defaults.authorizedNew,none);
+    assert.equal(defaults.appHistoryGrant.videos,false);
+    assert.equal((await f.db.collection(YOUTUBE_COLLECTIONS.CONFIG).where({}).count()).total,0);
+    assert.ok(f.db.queries.filter(q=>q.name==='plaza_coaches').every(q=>q.filter.externalLinks||q.filter.id));
+    const pick=await api.handle('ConfirmYouTubeDiscovery',{selection:'catalog',channelId:id,sourceVideoId,kind:'videos',
+        catalogOrder:'channel_sequence',supportsCatalogSampling:true,supportsChannelSequence:true,configRevision:0,runId,title:'New lesson'},f.worker);
+    assert.equal(pick.task.state,'awaiting_rights');
+    await assert.rejects(grant,{code:'YOUTUBE_NOT_AUTHORIZED'});
+    await api.handle('SaveYouTubeChannelConfig',{coachId:coach,expectedRevision:0,scopes:none,authorizedNew:none},f.manager);
+    assert.deepEqual((await manifest()).configs.find(c=>c.channelId===id).scopes,none);
+    await f.coach('second','other','https://www.youtube.com/channel/'+id);
+    assert.ok(!(await manifest()).configs.some(c=>c.channelId===id));
+    await assert.rejects(grant,{code:'YOUTUBE_BINDING_CONFLICT'});
+    await f.coach('new',coach,'https://www.youtube.com/channel/UC'+'m'.repeat(22));
+    const relinked=await manifest();
+    assert.ok(!relinked.configs.some(c=>c.channelId===id));
+    assert.equal(relinked.configs.find(c=>c.coachId===coach).channelId,'UC'+'m'.repeat(22));
+    assert.equal(relinked.total,0);
 });
 
 test('periodic discovery honors independent scope and rights, revocation and explicit historical opt-in',async()=>{

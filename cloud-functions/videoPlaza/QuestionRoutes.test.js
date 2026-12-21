@@ -37,6 +37,25 @@ async function fixture() {
     return { db, api, seed, admin, rows };
 }
 
+test('legacy coach edits cannot undo a resolved channel from a stale form', async () => {
+    const db = createPlazaTestDatabase(), api = loadMain(db);
+    const channelId = 'UCffffffffffffffffffffff';
+    const pending = { platform: 'youtube', url: 'https://www.youtube.com/@FixtureCoach' };
+    const bound = { ...pending, url: 'https://www.youtube.com/channel/' + channelId };
+    const ref = db.collection('plaza_coaches').doc('coach-record');
+    await ref.set({ id: 'coach-a', name: 'Before', externalLinks: [pending] });
+    const edit = patch => api('updateCoach', { adminKey: 'local-question-admin', coachId: 'coach-a', ...patch });
+    assert.equal((await edit({ expectedRevision: 0, name: 'After' })).updated, 1);
+    await ref.update({ externalLinks: [bound], revision: 2, youtubeHandleResolution: { channelId } });
+    assert.equal((await edit({ expectedRevision: 1, externalLinks: [pending] })).code, 'EDIT_CONFLICT');
+    assert.equal((await edit({ externalLinks: [pending] })).code, 'EDIT_CONFLICT');
+    assert.equal((await edit({ name: 'New name' })).updated, 1);
+    const [current] = (await db.collection('plaza_coaches').where({ id: 'coach-a' }).get()).data;
+    assert.deepEqual(plain(current.externalLinks), [bound]);
+    assert.equal(current.revision, 3);
+    assert.equal((await edit({ expectedRevision: 3, externalLinks: [] })).updated, 1);
+});
+
 test('public question catalog hides disabled entries while the authenticated legacy editor can re-enable them', async () => {
     const f = await fixture();
     assert.deepEqual((await f.api('listQuestions', { includeDisabled: true, enabledOnly: false })).questions.map(q => q.questionId), ['q1']);
