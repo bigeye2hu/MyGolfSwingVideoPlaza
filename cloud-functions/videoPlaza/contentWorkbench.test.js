@@ -234,6 +234,11 @@ test('ordered App grants publish only verified, classified, screened media and k
         assert.equal(stored.youtubeClassificationStatus,'ai');
         assert.equal(stored.parentCategoryId,'swing');assert.equal(stored.categoryId,'driver');
         assert.equal(stored.mediaIntegrityStatus,'verified');
+        const receipt=(await op('GetDailyPlan',{includeItems:true})).day.items.find(item=>item.source===params.sourceVideoId);
+        assert.equal(receipt.publishedAtDelivery,scenario==='publish');
+        if(scenario==='quality'||scenario==='low score marked standard'){
+            assert.equal(receipt.qualityScore,39);assert.equal(receipt.publicationIssue,'质量初筛未通过');
+        }
         const results=await searchApp();
         if(scenario==='publish'){
             assert.equal(stored.qualityReview.qualityScore,40);

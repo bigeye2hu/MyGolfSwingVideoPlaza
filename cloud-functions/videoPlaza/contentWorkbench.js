@@ -470,7 +470,10 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                     const item={platform,source,title,phase,taskState:t?.state||t?.status||'',
                         videoId:row.videoId||t?.videoId||t?.resultVideoId||'',updatedAt:t?.updatedAt||row.updatedAt||row.reservedAt||null,
                         publishedAtDelivery:typeof row.published==='boolean'?row.published:null};
-                    if(platform==='douyin')item.taskStage=clean(t?.stage,80);
+                    if(platform==='douyin'){
+                        item.taskStage=clean(t?.stage,80);
+                        if(t?.publicationIssue)item.publicationIssue=clean(t.publicationIssue,200);
+                    }
                     return item;
                 });
                 const videoIds=[...new Set(run.items.map(i=>i.videoId).filter(Boolean))];
@@ -481,7 +484,12 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                 }
                 for(const item of run.items){
                     const video=videos.get(item.videoId);
-                    if(video){item.title=item.title||clean(video.title,500);item.mediaState=verificationView(video).status;}
+                    if(video){
+                        item.title=item.title||clean(video.title,500);item.mediaState=verificationView(video).status;
+                        const score=qualityValue(video.qualityReview);
+                        if(score!==null&&score>=0&&score<=100)item.qualityScore=score;
+                        if(video.publicationIssue)item.publicationIssue=clean(video.publicationIssue,200);
+                    }
                 }
             }
             result.itemsStatus='available';
