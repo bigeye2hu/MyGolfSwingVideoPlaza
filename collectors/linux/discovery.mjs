@@ -10,6 +10,7 @@ import {submitCatalogCandidates,readPublicItem,publicChecks} from '../windows/yo
 import {orderedEntries} from '../windows/youtube-channel-order.mjs'
 import {channelById,cloudBindingKey,configurePartner,openTab,partners,scanPartners} from '../windows/partner-channels.mjs'
 import {createTikHubCatalog,createTikHubRequest} from './tikhub-catalog.mjs'
+import {readResumableBaseline} from './channel-baseline.mjs'
 
 const actions={GetYouTubeCollectorManifest:'LinuxDiscoveryPlan',ConfirmYouTubeDiscovery:'LinuxDiscoveryItem',
   ListYouTubeHandleJobs:'LinuxDiscoveryHandles',ResolveYouTubeHandle:'LinuxDiscoveryResolveHandle',Report:'LinuxDiscoveryReport'}
@@ -30,11 +31,13 @@ function publicCatalogRequest(address,_proxy,body){
 }
 const tab=(p,k)=>openTab({...p,url:'https://www.youtube.com/channel/'+p.id},k,publicCatalogRequest,noProxy)
 const list=(p,k,stop)=>tab(p,k)(p.publicVideos && k==='videos'?'Public':'Latest',100,stop)
+const openPublic=(p,k)=>{const read=tab(p,k);return resume=>read(p.publicVideos&&k==='videos'?'Public':'Latest',1,undefined,{resume,saveContinuation:true})}
 const entries=(rotation,c,k,options)=>orderedEntries(rotation,c,k,{...options,
   open:(p,kind)=>{const read=tab(p,kind);return resume=>read('Latest',1,undefined,{resume,saveContinuation:true})}})
 
 export async function scanOnce({home,config,call,manifest=readWorkbenchManifest,collect=submitCatalogCandidates,
-    readEntries=entries,readMetadata=item=>readPublicItem(item,publicCatalogRequest,noProxy),readDirectory=list}){
+    readEntries=entries,readMetadata=item=>readPublicItem(item,publicCatalogRequest,noProxy),readDirectory=list,
+    readInitialDirectory=(dir,p,k)=>readResumableBaseline(dir,p,k,{open:openPublic})}){
   let runId=null
   try{
     const first=await manifest(call,config.orgId)
@@ -52,8 +55,17 @@ export async function scanOnce({home,config,call,manifest=readWorkbenchManifest,
         const name=Object.keys(partners).find(n=>partners[n].id===c.channelId)||c.channelId
         const dir=path.join(home,'cloud-scan',binding,name+'-'+k+'-'+c.scopeEpoch[k])
         const p=channelById(c.channelId)
-        configurePartner(dir,p,k,false,readDirectory)
+        const pending=Symbol('initial baseline pending')
+        try{
+          configurePartner(dir,p,k,false,(partner,kind)=>{
+            const baseline=readInitialDirectory(dir,partner,kind)
+            if(baseline.hasMore)throw pending
+            return baseline
+          })
+        }catch(error){if(error===pending)return false;throw error}
+        fs.rmSync(path.join(dir,'initial-baseline.json'),{force:true})
         if(scanPartners(dir,readDirectory,[p]).errors.length)throw Error('新增目录检查未完成')
+        return true
       }})
     if(!report || report.busy)return {state:'busy'}
     const state=report.accepted?'selected':report.unverified?'failed':report.exhausted?'exhausted':'scanning'
@@ -106,7 +118,8 @@ async function main(){
     resolve:catalog?catalog.resolve:h=>resolveYouTubeHandle(h,{request:publicCatalogRequest,proxyFor:noProxy})})}
   catch{handleError=true}
   console.log(JSON.stringify({...await scanOnce({home,config,call,...(catalog?{
-    readEntries:catalog.readEntries,readMetadata:catalog.readMetadata,readDirectory:catalog.list}: {})}),handleError}))
+    readEntries:catalog.readEntries,readMetadata:catalog.readMetadata,readDirectory:catalog.list,
+    readInitialDirectory:(dir,p,k)=>readResumableBaseline(dir,p,k,{open:catalog.open})}: {})}),handleError}))
   if(handleError)process.exitCode=1
 }
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url))

@@ -251,10 +251,11 @@ export async function submitCatalogCandidates({home,config,call,initialDemand,is
     try {
       rotation.arrange(channel.channelId,order[0])
       for(const kind of order){
-        prepareKind?.(channel,kind)
         const epoch=channel.scopeEpoch[kind],retries=rotation.retries(channel.channelId,kind,epoch)
         const newOnly=demand.eligibleScopes && channel.authorizedNew?.[kind]===true &&
           channel.privateHistoryGrant?.[kind]===false && channel.appHistoryGrant?.[kind]===false
+        const baselineReady=prepareKind?.(channel,kind)!==false
+        if(!baselineReady){ended=false;if(newOnly)continue}
         // Retry an unconfirmed watch page even if pagination has since moved on.
         const it=(function*(){
           for(const [id,at] of retries)if(at<=now())yield {id,kind,channelId:channel.channelId,url:'https://www.youtube.com/watch?v='+id}
@@ -275,7 +276,7 @@ export async function submitCatalogCandidates({home,config,call,initialDemand,is
             report.duplicates++;continue
           }
           if(retries.get(item.id)>now()){report.unverified++;continue}
-          const observedNew=Boolean(isNew(home,config,channel,kind,item.id))
+          const observedNew=baselineReady&&Boolean(isNew(home,config,channel,kind,item.id))
           if(newOnly&&!observedNew){rotation.resolved(item,epoch);continue}
           if(demand.eligibleScopes && rotation.outsideGrant(survey,item,observedNew)){
             if(retries.has(item.id))rotation.resolved(item,epoch)

@@ -55,3 +55,23 @@ test('real TikHub adapter shape flows through the cloud batch discovery engine',
   assert.equal(p.channelId,item.channelId)
   assert.equal(p.title,'Fixture')
 })
+
+test('incomplete initial baseline does not block history references or mark them as new',async t=>{
+  const {opts,events,item,demand}=fixture(t)
+  const snapshot=await opts.manifest()
+  const channel=snapshot.configs.get(item.channelId)
+  channel.authorizedNew.videos=true
+  channel.appHistoryGrant.videos=false
+  channel.privateHistoryGrant={videos:false}
+  opts.manifest=async()=>snapshot
+  const readInitialDirectory=()=>({hasMore:true})
+  const result=await scanOnce({...opts,readInitialDirectory})
+  assert.equal(result.state,'selected')
+  const [,params]=events.find(([name])=>name==='ConfirmYouTubeDiscovery')
+  assert.equal(params.observedNew,undefined)
+  events.length=0
+  demand.scopeKey='eligible-fixture'
+  demand.eligibleScopes={[item.channelId]:{videos:true}}
+  assert.equal((await scanOnce({...opts,readInitialDirectory})).state,'scanning')
+  assert.deepEqual(events.map(([name,p])=>[name,p.state]),[['Report','scanning'],['Report','scanning']])
+})
