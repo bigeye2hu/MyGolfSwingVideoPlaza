@@ -148,6 +148,44 @@ domTest('automatically followed catalogs are distinct from the material-use sett
   assert.doesNotMatch(root.textContent,/已配置 App 公开许可/);
 });
 
+domTest('automatic catalog modal keeps material controls collapsed and a category save preserves them',async t=>{
+  const dom=new JSDOM(source('content-workbench.html'),{url:'https://fixture.invalid/plaza/content-workbench.html#authors?youtube=louis',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,doc=w.document;
+  w.sessionStorage.setItem('content_workbench_token','fixture-token');
+  w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+  w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
+  const off={videos:false,shorts:false},both={videos:true,shorts:true};
+  let config={coachId:'louis',revision:1,automaticCatalogDiscovery:true,discoveryScopes:both,scopes:off,authorizedNew:off,
+    privateHistoryGrant:{...off,includeFuture:false,evidence:''},appHistoryGrant:{...both,includeFuture:false,evidence:'fixture dormant grant'},categoryId:''};
+  const saves=[];
+  w.fetch=async (_url,options)=>{
+    const {action,...body}=JSON.parse(options.body),name=action.replace('contentWorkbench','');
+    const optionsData={coaches,categories:[{id:'swing',name:'挥杆'},{id:'slice',name:'右曲',parentId:'swing'}]};
+    let result={Me:{staff:{role:'owner',username:'fixture'}},GetOptions:optionsData,ListCoaches:{coaches,total:2},
+      GetYouTubeChannelConfig:{config,tasks:[],total:0}}[name];
+    if(name==='SaveYouTubeChannelConfig'){
+      saves.push(body);config={...config,revision:2,categoryId:body.categoryId};result={config};
+    }
+    assert.ok(result,'unexpected API '+name);
+    return {ok:true,json:async()=>({success:true,...result})};
+  };
+  w.eval(source('content-workbench.js'));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const form=doc.querySelector('#youtube-scopes');
+  assert.ok(form);
+  assert.match(form.textContent,/自动目录收录/);
+  assert.equal(doc.querySelector('#youtube-material-settings').open,false);
+  form.elements.categoryId.value='slice';
+  form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(saves.length,1);
+  assert.deepEqual(saves[0].scopes,off);
+  assert.deepEqual(saves[0].authorizedNew,off);
+  assert.equal(Object.hasOwn(saves[0],'appHistoryGrant'),false);
+  assert.equal(saves[0].categoryId,'slice');
+});
+
 domTest('top run control uses the saved plan and cannot submit unsaved changes',async t=>{
   const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
   t.after(()=>dom.window.close());
