@@ -86,6 +86,37 @@ domTest('daily plan uses old and new receipt schemas without inventing a publica
   assert.deepEqual(reads,['GetDailyPlan','GetDailyPlan']);
 });
 
+domTest('current batch distinguishes actual start, blocked sources and older independent history',async t=>{
+  const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,root=w.document.querySelector('#daily');
+  w.eval(source('daily-automation.js'));
+  const start=Date.parse('2026-12-22T03:01:26+08:00'),old=Date.parse('2026-12-21T01:24:20+08:00');
+  const response={settings:{revision:9,enabled:true,douyinCount:0,youtubeCount:2,startTime:'09:00'},
+    itemsStatus:'available',windowsOnline:true,discoveryOwner:'linux',discoveryReport:{state:'idle',seenAt:Date.now()},
+    day:{date:'2026-12-22',didRun:true,startedAt:start,trigger:'manual',state:'running',goal:{douyin:0,youtube:2},
+      catalogSelected:2,completed:{douyin:0,youtube:0},inFlight:{douyin:0,youtube:0},published:{douyin:0,youtube:0},shortfall:2,
+      items:[{platform:'youtube',source:'Fixture0001',title:'<img src=x>',taskState:'awaiting_rights',phase:'selected',updatedAt:start},
+        {platform:'youtube',source:'Fixture0002',title:'Lesson Two',taskState:'awaiting_rights',phase:'selected',updatedAt:start}]},
+    manualRun:{runId:'manual_old',startedAt:old,state:'exhausted',goal:{douyin:0,youtube:2},catalogSelected:2,completed:{douyin:0,youtube:0}}};
+  await w.huibeiDailyAutomation.mount(root,async(action,params)=>{
+    assert.equal(action,'GetDailyPlan');assert.equal(params.includeItems,true);return response;
+  });
+  const current=root.querySelector('[data-daily-batch="daily"]'),history=root.querySelector('[data-daily="manual"]');
+  assert.match(current.textContent,/实际启动.*03:01:26/);
+  assert.match(current.textContent,/立即执行/);
+  assert.match(root.querySelector('.daily-overview').textContent,/等待素材范围确认/);
+  assert.equal(current.querySelectorAll('tbody tr').length,2);
+  assert.match(current.textContent,/未进入下载队列/);
+  assert.match(current.textContent,/不是内容待审核/);
+  assert.equal(current.querySelector('img'),null);
+  assert.match(history.querySelector('summary').textContent,/历史独立批次.*01:24:20/);
+  response.manualRun.state='running';response.manualRun.items=[];
+  await w.huibeiDailyAutomation.mount(root,async()=>response);
+  assert.ok(root.querySelector('[data-daily-batch="independent"]'));
+  assert.equal(root.querySelector('[data-daily="manual"]'),null);
+});
+
 domTest('channel table reads real configured scopes, not live upstream or downloads',async t=>{
   const dom=new JSDOM('<div id="channels"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
   t.after(()=>dom.window.close());

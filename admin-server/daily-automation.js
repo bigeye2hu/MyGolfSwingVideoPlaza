@@ -11,6 +11,7 @@
   const goalReached = day => !!day?.didRun && (day.shortfall === 0 ||
     (sum(day.goal) > 0 && kinds.every(([key]) => (day.completed?.[key] || 0) >= (day.goal[key] || 0))));
   const beijing = date => new Date(date).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai', hour12:false});
+  const timeLabel = date => date&&Number.isFinite(new Date(date).getTime())?beijing(date):'—';
   const pendingKey = 'huibei.dailyPlan.pendingRun';
   let pendingRunId = '';
   function runRequestId() {
@@ -52,12 +53,45 @@
   }
 
   function manualSummary(batch) {
-    if (!batch) return '';
+    if (!batch || batch.state==='running') return '';
     const status = {running:sum(batch.inFlight) ? '处理中' : '等待分配 / 领取',
       completed:'素材目标达成',exhausted:batch.catalogSelected ? '可处理作品不足，批次已结束' : '候选不足，批次已结束'}[batch.state] || batch.state;
-    return '<details data-daily="manual" class="daily-manual"'+(batch.state==='running'?' open':'')+'><summary>最近手动批次 · '+escape(status)+' · 已验 '+sum(batch.completed)+' / '+sum(batch.goal)+'</summary><p>'+
-      escape(beijing(batch.startedAt)) + ' 开始</p>'+ platformTable(batch, '独立批次进度') +
+    return '<details data-daily="manual" class="daily-manual"><summary>历史独立批次 · '+escape(timeLabel(batch.startedAt))+' · '+escape(status)+' · 已验 '+sum(batch.completed)+' / '+sum(batch.goal)+'</summary><p>实际启动 '+
+      escape(timeLabel(batch.startedAt)) + (batch.endedAt?' · 结束 '+escape(timeLabel(batch.endedAt)):'')+'</p>'+ platformTable(batch, '独立批次进度') +
       (['running','exhausted'].includes(batch.state) && batch.reason ? '<p>' + escape(batch.reason) + '</p>' : '') + '</details>';
+  }
+
+  function itemProgress(item,online) {
+    const good=(label,reason)=>({label,reason,tone:'good'}),warn=(label,reason)=>({label,reason,tone:'warn'}),neutral=(label,reason)=>({label,reason,tone:'neutral'});
+    if(item.phase==='verified')return good('素材检查通过',item.publishedAtDelivery===true?'交付时已发布':item.publishedAtDelivery===false?'交付时未公开':'旧回执未记录公开状态');
+    if(item.mediaState==='failed')return warn('素材检查失败','素材检查未通过，需查看对应视频任务。');
+    if(item.phase==='checking')return neutral('已入库，检查中','等待素材校验及分类结果。');
+    if(item.phase==='uploading')return neutral('已取得上传许可','等待 Windows 完成上传及云端入库回执。');
+    if(item.phase==='reserved')return neutral('已领取',item.platform==='youtube'?'等待下载、校验或上传回执。':'抖音任务已领取，等待素材处理结果。');
+    if(item.taskState==='awaiting_rights')return warn('未进入下载队列','尚未匹配该作品的素材下载范围；仅登记了来源，不是内容待审核。');
+    if(item.taskState==='binding_unavailable')return warn('频道配置待核对','该作品的频道绑定可能已变更或失效。');
+    if(item.taskState==='awaiting_verification')return warn('来源待核对','尚未确认作品及频道身份。');
+    if(item.taskState==='authorized')return neutral('待领取',online===false?'Windows 采集机尚未就绪。':'等待 Windows 领取任务。');
+    if(item.taskState==='draft_created')return neutral('已登记素材','本批次尚无素材验收回执。');
+    if(item.taskState==='failed')return warn('处理失败','请在采集任务中查看失败详情。');
+    if(item.taskStage==='existing_content')return neutral('已有作品','已查重，本批次不重复上传。');
+    if(item.phase==='released')return warn('未计入完成','本次名额已释放，等待其他候选。');
+    return neutral('待核对实际进度','尚无可确认的下载或上传回执。');
+  }
+
+  function batchDetails(batch,response,independent=false) {
+    if(!batch)return '';
+    const name=independent?'当前独立批次':batch.state==='running'?'当前批次 · 今日计划':'今日批次';
+    const head='<section class="daily-batch" data-daily-batch="'+(independent?'independent':'daily')+'"><h4>'+name+'</h4><div class="daily-batch-meta"><span>实际启动 <strong>'+escape(timeLabel(batch.startedAt))+'</strong></span><span>发起方式 <strong>'+escape(batch.trigger==='manual'?'立即执行':batch.startedAt?'定时计划':'尚未启动')+'</strong></span><span>批次 <strong>'+escape(batch.runId||batch.date||'—')+'</strong></span></div>';
+    if(!batch.startedAt&&!batch.didRun&&!batch.catalogSelected&&!sum(batch.inFlight)&&!sum(batch.completed))return head+'<p>尚未启动。</p></section>';
+    if(response.itemsStatus!=='available'||!Array.isArray(batch.items))return head+'<p>逐条任务回执暂不可用，请刷新状态。</p></section>';
+    if(!batch.items.length)return head+'<p>尚无已登记作品。</p></section>';
+    const rows=batch.items.map(item=>{
+      const progress=itemProgress(item,response.windowsOnline);
+      const platform=kinds.find(([key])=>key===item.platform)?.[1]||'其他';
+      return '<tr><td><strong>'+escape(item.title||item.source||'未返回标题')+'</strong><small>'+escape(item.source||'—')+'</small></td><td>'+escape(platform)+'</td><td><span class="daily-item-state '+progress.tone+'">'+escape(progress.label)+'</span></td><td>'+escape(progress.reason)+'</td><td>'+escape(timeLabel(item.updatedAt))+'</td></tr>';
+    }).join('');
+    return head+'<div class="daily-item-scroll"><table class="daily-table daily-item-table"><thead><tr><th>作品 / 来源 ID</th><th>平台</th><th>当前阶段</th><th>阻塞或进度说明</th><th>最近更新</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+(batch.itemsLimited?'<p>本次最多返回 200 条抖音任务回执。</p>':'')+'</section>';
   }
 
   function planSummary(response) {
@@ -65,8 +99,15 @@
     const active = day || {};
     const goal = active.goal ? sum(active.goal) : settings.douyinCount + settings.youtubeCount;
     const confirmed = active.didRun && Number.isInteger(active.shortfall) ? Math.max(0, goal - active.shortfall) : sum(active.completed);
-    const status = !settings.revision ? '待启用' : !settings.enabled ? '已暂停' :
+    let status = !settings.revision ? '待启用' : !settings.enabled ? '已暂停' :
       active.state === 'running' && goalReached(active) ? '今日素材目标已达成' : states[active.state] || '等待启动';
+    if(settings.enabled&&active.state==='running'&&!goalReached(active)&&!sum(active.inFlight)&&response.itemsStatus==='available'){
+      const waiting=(active.items||[]).filter(i=>i.phase==='selected'&&i.taskState==='awaiting_rights');
+      const ready=(active.items||[]).some(i=>i.phase==='selected'&&i.taskState==='authorized');
+      if(waiting.length&&!ready)status='等待素材范围确认';
+      else if(response.discoveryReport?.runId===active.date&&response.discoveryReport.state==='scanning')status='目录扫描中';
+      else if(ready)status='等待采集机领取';
+    }
     const directory=response.discoveryOwner;
     const receipt=response.discoveryReport;
     const last=receipt?.seenAt==null?NaN:new Date(receipt.seenAt).getTime();
@@ -79,7 +120,7 @@
     const compatibility=Object.hasOwn(response,'windowsSupportsLinuxDiscovery')?
       '<small class="'+(response.windowsSupportsLinuxDiscovery===false?'warn':'neutral')+'">'+
       (response.windowsSupportsLinuxDiscovery===true?'版本已兼容 Linux 目录':response.windowsSupportsLinuxDiscovery===false?'采集软件需更新后切换 Linux':'等待兼容版本回执')+'</small>':'';
-    return '<div class="daily-overview"><div><span>计划状态</span><strong>'+escape(status)+'</strong><small>北京时间 '+escape(settings.startTime||'—')+' 启动</small></div>'+
+    return '<div class="daily-overview"><div><span>今日计划状态</span><strong>'+escape(status)+'</strong><small>实际启动 '+escape(timeLabel(active.startedAt))+'</small><small>计划时间 '+escape(settings.startTime||'—')+'（北京时间）</small></div>'+
       '<div><span>今日已验素材</span><strong>' + confirmed + ' / ' + escape(goal) + '</strong><small>不等于 App 已发布</small></div>'+
       '<div><span>YouTube 目录</span><strong class="'+(directory==='linux'&&recent&&receipt?.state!=='failed'?'good':'neutral')+'">'+escape(directoryStatus)+'</strong>'+
       (receipt?.seenAt?'<small>最近回执 '+escape(beijing(receipt.seenAt))+'</small>':'<small>以云端实际配置为准</small>')+'</div>'+
@@ -90,7 +131,8 @@
       (kinds.some(([key])=>active.published?.[key]==null)?'<p class="daily-muted">— 表示当前云端没有提供对应发布回执，不代表发布数为零；App 当前公开状态见视频管理。</p>':'')+
       (['running','settled'].includes(active.state) && !goalReached(active) && active.shortfall !== 0 && active.reason ? '<p>' + escape(active.reason) + '</p>' : '') +
       (active.state === 'settled' ? '<p>当日缺额 ' + escape(active.shortfall ?? 0) + ' 条' +
-        (active.notice ? ' · 邮件' + escape(noticeLabels[active.notice] || active.notice) : '') + '</p>' : '');
+        (active.notice ? ' · 邮件' + escape(noticeLabels[active.notice] || active.notice) : '') + '</p>' : '')+
+      batchDetails(day,response)+(response.manualRun?.state==='running'?platformTable(response.manualRun,'独立批次进度')+batchDetails(response.manualRun,response,true):'');
   }
 
   function mount(root, request) {
@@ -157,7 +199,7 @@
       part('error').hidden = true;
       if (action === 'RunDailyPlan') part('message').textContent = '正在提交执行请求…';
       try {
-        const response = await request(action, params);
+        const response = await request(action, {...params,includeItems:true});
         if (!connected()) return;
         if (!response?.settings || typeof response.settings.enabled !== 'boolean') throw Error('后台没有返回每日计划配置。');
         if (![response.settings.douyinCount,response.settings.youtubeCount].every(Number.isInteger))

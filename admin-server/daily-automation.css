@@ -40,6 +40,22 @@
 .daily-catalog-count {display:block;margin-top:9px}
 .daily-progress-title,.daily-manual h4 {font-size:13px;font-weight:600;margin:0}
 .daily-manual {border-top:1px solid #dce5e0;padding-top:14px;margin-top:18px}
+.daily-batch {border-top:1px solid #dce5e0;margin-top:16px;padding-top:14px;min-width:0}
+.daily-batch h4 {font-size:14px;margin:0 0 8px}
+.daily-batch-meta {display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12px;color:#65756d;margin:8px 0 12px;overflow-wrap:anywhere}
+.daily-batch-meta strong {color:#20362a;font-weight:600}
+.daily-item-scroll {overflow-x:auto;max-width:100%}
+.daily-table.daily-item-table {min-width:740px;table-layout:fixed;font-size:13px}
+.daily-item-table td,.daily-item-table th {padding:9px 8px;vertical-align:top;white-space:normal;overflow-wrap:anywhere}
+.daily-item-table th:nth-child(1) {width:30%}
+.daily-item-table th:nth-child(2) {width:10%}
+.daily-item-table th:nth-child(3) {width:17%}
+.daily-item-table th:nth-child(4) {width:27%}
+.daily-item-table td small {display:block;color:#68776d;margin-top:4px;font-size:11px}
+.daily-item-state {font-weight:600}
+.daily-item-state.warn {color:#9a5b18}
+.daily-item-state.good {color:#206b45}
+.daily-item-state.neutral {color:#45665a}
 .daily-plan details summary {font-size:13px;cursor:pointer;font-weight:600;margin:7px 0}
 .daily-plan,.daily-channels,.daily-heading,.daily-fields,.daily-overview,.daily-platforms {min-width:0;max-width:100%}
 .daily-plan details {overflow-x:auto}
