@@ -9,6 +9,7 @@ import {syncYouTubeHandles,resolveYouTubeHandle} from '../windows/workbench-hand
 import {submitCatalogCandidates,readPublicItem,publicChecks} from '../windows/youtube-catalog-sample.mjs'
 import {orderedEntries} from '../windows/youtube-channel-order.mjs'
 import {channelById,cloudBindingKey,configurePartner,openTab,partners,scanPartners} from '../windows/partner-channels.mjs'
+import {createTikHubCatalog,createTikHubRequest} from './tikhub-catalog.mjs'
 
 const actions={GetYouTubeCollectorManifest:'LinuxDiscoveryPlan',ConfirmYouTubeDiscovery:'LinuxDiscoveryItem',
   ListYouTubeHandleJobs:'LinuxDiscoveryHandles',ResolveYouTubeHandle:'LinuxDiscoveryResolveHandle',Report:'LinuxDiscoveryReport'}
@@ -33,7 +34,7 @@ const entries=(rotation,c,k,options)=>orderedEntries(rotation,c,k,{...options,
   open:(p,kind)=>{const read=tab(p,kind);return resume=>read('Latest',1,undefined,{resume,saveContinuation:true})}})
 
 export async function scanOnce({home,config,call,manifest=readWorkbenchManifest,collect=submitCatalogCandidates,
-    readEntries=entries,readMetadata=item=>readPublicItem(item,publicCatalogRequest,noProxy)}){
+    readEntries=entries,readMetadata=item=>readPublicItem(item,publicCatalogRequest,noProxy),readDirectory=list}){
   let runId=null
   try{
     const first=await manifest(call,config.orgId)
@@ -51,8 +52,8 @@ export async function scanOnce({home,config,call,manifest=readWorkbenchManifest,
         const name=Object.keys(partners).find(n=>partners[n].id===c.channelId)||c.channelId
         const dir=path.join(home,'cloud-scan',binding,name+'-'+k+'-'+c.scopeEpoch[k])
         const p=channelById(c.channelId)
-        configurePartner(dir,p,k,false,list)
-        if(scanPartners(dir,list,[p]).errors.length)throw Error('新增目录检查未完成')
+        configurePartner(dir,p,k,false,readDirectory)
+        if(scanPartners(dir,readDirectory,[p]).errors.length)throw Error('新增目录检查未完成')
       }})
     if(!report || report.busy)return {state:'busy'}
     const state=report.accepted?'selected':report.unverified?'failed':report.exhausted?'exhausted':'scanning'
@@ -65,12 +66,29 @@ export async function scanOnce({home,config,call,manifest=readWorkbenchManifest,
 }
 
 async function main(){
+  const provider=process.env.PLAZA_DISCOVERY_PROVIDER||'public'
+  if(!['public','tikhub'].includes(provider))throw Error('目录服务提供方无效')
+  const catalog=provider==='tikhub'?createTikHubCatalog({request:createTikHubRequest(process.env.PLAZA_TIKHUB_TOKEN)}):null
+  if(process.argv[2]==='--probe'){
+    const id=process.argv[3]
+    if(!catalog||process.argv.length!==4||!/^UC[\w-]{22}$/.test(id||''))throw Error('只读验证：请设置 TikHub 提供方并指定频道 ID')
+    for(const kind of ['videos','shorts']){
+      const read=catalog.open({id},kind),head=read(null)
+      const second=head.hasMore?read(head.continuation):null
+      const sample=head.entries[0]
+      const metadata=sample?catalog.readMetadata({id:sample.id,channelId:id,kind}):null
+      console.log(JSON.stringify({kind,channelId:id,firstPage:head.entries.length,
+        secondPage:second?.entries.length??null,hasMore:second?.hasMore??head.hasMore,
+        sampleId:sample?.id??null,metadataConfirmed:!!metadata,publicationDateConfirmed:!!metadata?.sourcePublishedBy}))
+    }
+    return
+  }
   const {PLAZA_DISCOVERY_ENDPOINT:endpoint,PLAZA_DISCOVERY_ORG:orgId,PLAZA_LINUX_DISCOVERY_KEY:key,
     STATE_DIRECTORY:home}=process.env
   const url=new URL(endpoint)
   if(!orgId || !key || !home || url.protocol!=='https:' || url.username || url.password || url.search || url.hash)
     throw Error('请配置服务专用 HTTPS 入口、组织、凭据和状态目录')
-  const config={environment:'production',origin:url.origin,orgId,bindingId:'linux:'+url.href+':'+orgId}
+  const config={environment:'production',origin:url.origin,orgId,bindingId:'linux:'+url.href+':'+orgId+(catalog?':tikhub':'')}
   fs.mkdirSync(home,{recursive:true,mode:0o700})
   const call=async(name,params)=>{
     if(!Object.hasOwn(actions,name))throw Error('不是目录服务操作')
@@ -84,9 +102,10 @@ async function main(){
   // An unresolved handle must not prevent scanning other, already bound channels.
   let handleError=false
   try{await syncYouTubeHandles({home,config,call,isPaused:()=>false,
-    resolve:h=>resolveYouTubeHandle(h,{request:publicCatalogRequest,proxyFor:noProxy})})}
+    resolve:catalog?catalog.resolve:h=>resolveYouTubeHandle(h,{request:publicCatalogRequest,proxyFor:noProxy})})}
   catch{handleError=true}
-  console.log(JSON.stringify({...await scanOnce({home,config,call}),handleError}))
+  console.log(JSON.stringify({...await scanOnce({home,config,call,...(catalog?{
+    readEntries:catalog.readEntries,readMetadata:catalog.readMetadata,readDirectory:catalog.list}: {})}),handleError}))
   if(handleError)process.exitCode=1
 }
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url))

@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {scanOnce} from './discovery.mjs'
+import {createTikHubCatalog} from './tikhub-catalog.mjs'
 
 function fixture(t) {
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'plaza-discovery-'))
@@ -37,4 +38,20 @@ test('an unavailable channel reports failure rather than an empty catalog',async
   const {opts,events,demand}=fixture(t)
   await assert.rejects(scanOnce({...opts,readEntries:function*(){throw Error('fixture offline')}}),/fixture offline/)
   assert.deepEqual(events.at(-1),['Report',{state:'failed',runId:demand.runId}])
+})
+
+test('real TikHub adapter shape flows through the cloud batch discovery engine',async t=>{
+  const {opts,events,item}=fixture(t)
+  const catalog=createTikHubCatalog({request:(route,p)=>{
+    if(route==='get_channel_videos')return {channel:{id:item.channelId},videos:[{video_id:item.id,title:'Fixture'}]}
+    assert.equal(route,'get_video_info')
+    assert.equal(p.video_id,item.id)
+    return {video_id:item.id,channel_id:item.channelId,title:'Fixture',publish_date:'2026-12-01'}
+  }})
+  assert.equal((await scanOnce({...opts,readEntries:catalog.readEntries,readMetadata:catalog.readMetadata,
+    readDirectory:catalog.list})).state,'selected')
+  const [_,p]=events.find(([name])=>name==='ConfirmYouTubeDiscovery')
+  assert.equal(p.sourceVideoId,item.id)
+  assert.equal(p.channelId,item.channelId)
+  assert.equal(p.title,'Fixture')
 })

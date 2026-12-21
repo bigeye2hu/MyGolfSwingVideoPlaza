@@ -8,9 +8,11 @@
 
 ## 切换顺序
 
+正式 Linux 已验证 TikHub 服务端的 cURL 调用：使用原抖音账号的现有 Token 查询账号权限、Louis 普通视频及 Shorts 均成功。直接访问 YouTube 与使用 Python urllib 的旧测试不能代表这个接入方式。TikHub 目录模式不请求视频流、不改变发布条件。
+
 1. 保留旧云函数版本、管理页、Windows 程序和两个站点的状态目录。在测试组织部署新版云函数及管理页，先不设 `PLAZA_DISCOVERY_OWNER`，Windows 行为不变。不要拷贝或清空生产队列。
 2. Windows 更新本仓库对应版本，保留原工作台绑定和媒体目录。从 `collectors/windows` 执行 `node workbench-sync.mjs check` 确认仍能读自己的组织，再执行 `node station.mjs status`。先更新 Windows，旧版客户端不能在 Linux 模式下继续领清单。
-3. 在目录服务实际运行用户的环境核对 Node 24+、`node -e "require('node:sqlite')"`、curl、systemd 可用；确认能正常读取测试频道的公开 videos/shorts 页面和工作台 HTTPS 入口。仅返回 HTTP 200 不代表频道元数据可用，仍需跑下面的单频道验收。达不到条件就保留 Windows 模式。
+3. 在目录服务实际运行用户的环境核对 Node 24+、`node -e "require('node:sqlite')"`、curl、systemd 可用；确认能读取测试频道，而不是仅获得 HTTP 200。使用 TikHub 时，在服务专用环境文件设置 `PLAZA_DISCOVERY_PROVIDER=tikhub`、`PLAZA_TIKHUB_TOKEN`（支持 YouTube Web V2 的服务密钥）。先运行下面的只读验证，再跑单频道验收。未设置 provider 时沿用直接公开目录方式。
 4. Linux 部署此版本到 `/opt/video-plaza`，保留 `collectors/linux` 和它导入的 `collectors/windows` 目录结构。将随附的 `plaza-discovery.service` 和 `plaza-discovery.timer` 安装到 systemd 系统单元目录。该服务只需要公开目录和工作台，不需要 VOD、管理员或分类模型密钥。
 5. 把专用随机密钥通过部署系统分别注入云函数和服务。服务读取 root 专有、权限 0600 的 `/etc/huibei/plaza-discovery.env`：`PLAZA_DISCOVERY_ENDPOINT`（工作台使用的完整云函数 HTTPS 地址，不是后台 HTML）、`PLAZA_DISCOVERY_ORG`、`PLAZA_LINUX_DISCOVERY_KEY`。云函数使用相同的 `PLAZA_LINUX_DISCOVERY_KEY`、已绑定的 YouTube 组织，以及 `PLAZA_DISCOVERY_OWNER=linux`。不要在聊天、命令参数、Git 或工单里传密钥。
 6. 先在隔离测试组织切换。执行 `systemctl daemon-reload`，用 `systemctl start plaza-discovery.service` 单跑一轮；检查 `journalctl -u plaza-discovery.service` 与后台「Linux 目录」。确认身份和组织匹配后再 `systemctl enable --now plaza-discovery.timer`。持久状态由 `StateDirectory=plaza-discovery` 管理，重启不删除。
@@ -18,6 +20,8 @@
 ## 两条作品验收
 
 正式机可单独安装 Node 到 `/opt/plaza-discovery/runtime/bin/node`，不修改系统 Node 或抖音服务。用 `/opt/plaza-discovery/runtime/bin/node --test collectors/linux/discovery.test.mjs` 检查本机 SQLite、目录进程和回执；这项测试使用合成频道，不接外网、不需要云端密钥或 Windows。它不能证明 YouTube 可达或上传已经成功。
+
+已经以安全方式注入上述 TikHub 环境变量后，可以使用 `/opt/plaza-discovery/runtime/bin/node collectors/linux/discovery.mjs --probe UCJZ2-QLv4tZ5DgcFY4nETgA` 只读核对 Louis 普通视频和 Shorts 的前两页。只输出频道 ID 和页数计数；此命令不需要云端工作台凭据，不创建任务，不上传或发布，成功的 API 请求可能计费。生产模式会按原云端批次逐步选片。视频详情的发布时间缺失时不猜测，历史截止范围仍由云端核验；对必须使用专用公开筛选的频道，TikHub 不能确认筛选时保留原检查点，不算扫描完毕。
 
 - 同一测试频道、目标 1 条，先让 Windows 离线，再点「立即执行」。记录批次 A；后台应出现目录选入 1、已验 0、已确认发布 0。然后启动 Windows，核对同一个来源 ID 的 FileId、分类结果以及普通 App 用户可搜到并播放的唯一作品。
 - 频道出现另一条新测试作品后再执行一批，记录批次 B；用相同方法核对第二条。重试原任务、重启采集机后，第一条的 FileId 不变，不新增重复作品。若频道仍有其他候选，应按配置的栏目和顺序核对实际选中的 ID；要单独验证新增，就用只含这两条的测试频道。
