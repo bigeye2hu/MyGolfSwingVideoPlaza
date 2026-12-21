@@ -1902,7 +1902,7 @@ function openCoachModal(editId) {
     <div class="form-group">
       <label for="f_youtubeChannel">YouTube 博主频道</label>
       <input id="f_youtubeChannel" maxlength="512" value="${esc(youtube?.url || '')}" placeholder="例如 https://www.youtube.com/@louisgolf">
-      <div class="form-hint">已核对的博主可填 @账号或主页链接；其他频道可填固定 ID 或 /channel/ 链接。保存后可设置要扫描的栏目。</div>
+      <div class="form-hint">填 @账号、主页链接或固定频道 ID。保存后自动纳入普通视频和 Shorts 目录，无须另开跟踪栏目。</div>
     </div>
     <div class="form-group">
       <label for="f_youtubeDisplay">YouTube 展示账号</label>
@@ -1912,12 +1912,12 @@ function openCoachModal(editId) {
       <label>抖音 ID</label>
       <input id="f_douyinId" value="${c ? esc(c.douyinId || '') : ''}" placeholder="抖音账号唯一标识（用于自动匹配视频）">
     </div>
-    <div class="form-group">
+    <details class="form-group"><summary>已有抖音自动导入设置</summary>
       <label style="display:flex;align-items:flex-start;gap:10px;font-weight:normal;cursor:pointer;line-height:1.5">
         <input type="checkbox" id="f_autoFillEnabled" style="margin-top:4px" ${!c || c.autoFillEnabled !== false ? 'checked' : ''}>
-        <span>参与后台自动抓取脚本（关闭后仍保留教练，仅不再从抖音拉取该源）</span>
+        <span>参与现有抖音自动导入（既有停用设置不会自动覆盖）</span>
       </label>
-    </div>
+    </details>
     <div class="form-group">
       <label>徽章</label>
       <div style="display:flex;gap:12px;flex-wrap:wrap">
@@ -3605,7 +3605,7 @@ function onDaemonTabEnter() {
 <script src="relationship-manager.js?v=20261003-roles"></script>
 <link rel="stylesheet" href="content-staff-admin.css?v=20261128-mobile">
 <link rel="stylesheet" href="daily-automation.css?v=20261222-batch-receipts2">
-<script src="daily-automation.js?v=20261222-batch-receipts2"></script>
+<script src="daily-automation.js?v=20261222-auto-catalog"></script>
 <script src="content-staff-admin.js?v=20261220-windows-pair"></script>
 </body>
 </html>

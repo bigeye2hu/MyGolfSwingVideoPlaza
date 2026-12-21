@@ -135,6 +135,19 @@ domTest('channel table reads real configured scopes, not live upstream or downlo
   assert.deepEqual(reads[0][1].pageSize,1);
 });
 
+domTest('automatically followed catalogs are distinct from the material-use settings',async t=>{
+  const dom=new JSDOM('<div id="channels"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,root=w.document.querySelector('#channels');
+  w.eval(source('daily-automation.js'));
+  await w.huibeiDailyAutomation.mountChannels(root,coaches,async()=>({config:{automaticCatalogDiscovery:true,
+    discoveryScopes:{videos:true,shorts:true},scopes:{videos:false,shorts:false},
+    appHistoryGrant:{videos:true,shorts:true},authorizedNew:{videos:false,shorts:false}},total:2}),()=>'<button>任务</button>');
+  assert.match(root.textContent,/自动目录 · 普通视频 \+ Shorts/);
+  assert.match(root.textContent,/仅目录收录/);
+  assert.doesNotMatch(root.textContent,/已配置 App 公开许可/);
+});
+
 domTest('top run control uses the saved plan and cannot submit unsaved changes',async t=>{
   const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
   t.after(()=>dom.window.close());

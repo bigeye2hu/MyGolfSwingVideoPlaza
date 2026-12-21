@@ -61,14 +61,14 @@
       (['running','exhausted'].includes(batch.state) && batch.reason ? '<p>' + escape(batch.reason) + '</p>' : '') + '</details>';
   }
 
-  function itemProgress(item,online) {
+  function itemProgress(item,online,automatic=false) {
     const good=(label,reason)=>({label,reason,tone:'good'}),warn=(label,reason)=>({label,reason,tone:'warn'}),neutral=(label,reason)=>({label,reason,tone:'neutral'});
     if(item.phase==='verified')return good('素材检查通过',item.publishedAtDelivery===true?'交付时已发布':item.publishedAtDelivery===false?'交付时未公开':'旧回执未记录公开状态');
     if(item.mediaState==='failed')return warn('素材检查失败','素材检查未通过，需查看对应视频任务。');
     if(item.phase==='checking')return neutral('已入库，检查中','等待素材校验及分类结果。');
     if(item.phase==='uploading')return neutral('已取得上传许可','等待 Windows 完成上传及云端入库回执。');
     if(item.phase==='reserved')return neutral('已领取',item.platform==='youtube'?'等待下载、校验或上传回执。':'抖音任务已领取，等待素材处理结果。');
-    if(item.taskState==='awaiting_rights')return warn('未进入下载队列','尚未匹配该作品的素材下载范围；仅登记了来源，不是内容待审核。');
+    if(item.taskState==='awaiting_rights')return automatic?neutral('仅目录收录','来源已登记；暂无适用的素材接入范围，不计入已验素材。'):warn('未进入下载队列','尚未匹配该作品的素材下载范围；仅登记了来源，不是内容待审核。');
     if(item.taskState==='binding_unavailable')return warn('频道配置待核对','该作品的频道绑定可能已变更或失效。');
     if(item.taskState==='awaiting_verification')return warn('来源待核对','尚未确认作品及频道身份。');
     if(item.taskState==='authorized')return neutral('待领取',online===false?'Windows 采集机尚未就绪。':'等待 Windows 领取任务。');
@@ -87,7 +87,7 @@
     if(response.itemsStatus!=='available'||!Array.isArray(batch.items))return head+'<p>逐条任务回执暂不可用，请刷新状态。</p></section>';
     if(!batch.items.length)return head+'<p>尚无已登记作品。</p></section>';
     const rows=batch.items.map(item=>{
-      const progress=itemProgress(item,response.windowsOnline);
+      const progress=itemProgress(item,response.windowsOnline,response.automaticCatalogDiscovery===true);
       const platform=kinds.find(([key])=>key===item.platform)?.[1]||'其他';
       return '<tr><td><strong>'+escape(item.title||item.source||'未返回标题')+'</strong><small>'+escape(item.source||'—')+'</small></td><td data-label="平台">'+escape(platform)+'</td><td data-label="当前阶段"><span class="daily-item-state '+progress.tone+'">'+escape(progress.label)+'</span></td><td data-label="阻塞或进度说明">'+escape(progress.reason)+'</td><td data-label="最近更新">'+escape(timeLabel(item.updatedAt))+'</td></tr>';
     }).join('');
@@ -104,7 +104,7 @@
     if(settings.enabled&&active.state==='running'&&!goalReached(active)&&!sum(active.inFlight)&&response.itemsStatus==='available'){
       const waiting=(active.items||[]).filter(i=>i.phase==='selected'&&i.taskState==='awaiting_rights');
       const ready=(active.items||[]).some(i=>i.phase==='selected'&&i.taskState==='authorized');
-      if(waiting.length&&!ready)status='等待素材范围确认';
+      if(waiting.length&&!ready)status=response.automaticCatalogDiscovery?'暂无可交付作品':'等待素材范围确认';
       else if(response.discoveryReport?.runId===active.date&&response.discoveryReport.state==='scanning')status='目录扫描中';
       else if(ready)status='等待采集机领取';
     }
@@ -129,7 +129,7 @@
       platformTable(active, (active.date || '今日') + ' · 北京时间 22:00 结算') +
       (settings.douyinEnabled===false?'<p class="daily-muted">抖音原有采集总开关已关闭。</p>':'')+
       (kinds.some(([key])=>active.published?.[key]==null)?'<p class="daily-muted">— 表示当前云端没有提供对应发布回执，不代表发布数为零；App 当前公开状态见视频管理。</p>':'')+
-      (['running','settled'].includes(active.state) && !goalReached(active) && active.shortfall !== 0 && active.reason ? '<p>' + escape(active.reason) + '</p>' : '') +
+      (['running','settled'].includes(active.state) && !goalReached(active) && active.shortfall !== 0 && active.reason ? '<p>' + escape(response.automaticCatalogDiscovery?active.reason.replace('YouTube 已选入频道作品，等待核对素材使用范围','YouTube 已登记频道作品，自动查找可交付素材；仅目录记录不计入交付目标'):active.reason) + '</p>' : '') +
       (active.state === 'settled' ? '<p>当日缺额 ' + escape(active.shortfall ?? 0) + ' 条' +
         (active.notice ? ' · 邮件' + escape(noticeLabels[active.notice] || active.notice) : '') + '</p>' : '')+
       batchDetails(day,response)+(response.manualRun?.state==='running'?platformTable(response.manualRun,'独立批次进度')+batchDetails(response.manualRun,response,true):'');
@@ -311,15 +311,16 @@
         info=(coach.autoFillEnabled===false?'已暂停':coach.autoFillEnabled===true?'已开启':'默认 / 待核对')+(row.link?' · 主页已登记':' · 未登记主页链接');
       } else if(result?.error) {tag='warn';info='读取失败';}
       else if(config) {
-        const scopes=[config.scopes?.videos?'普通视频':'',config.scopes?.shorts?'Shorts':''].filter(Boolean);
-        info=scopes.length?scopes.join(' + '):'未开启栏目';
+        const scope=config.discoveryScopes||config.scopes;
+        const scopes=[scope?.videos?'普通视频':'',scope?.shorts?'Shorts':''].filter(Boolean);
+        info=scopes.length?(config.automaticCatalogDiscovery?'自动目录 · ':'')+scopes.join(' + '):'未开启栏目';
         tag=scopes.length?'good':'neutral';
         task=Number.isInteger(result.total)?String(result.total):'—';
       } else {tag='neutral';info='正在读取';}
       const link=safeLink(row);
       return '<tr><td><strong>'+escape(coach.name||coach.id)+'</strong>'+(link?'<br><a href="'+escape(link)+'" target="_blank" rel="noopener noreferrer">原频道 ↗</a>':'')+'</td>'+
         '<td><span class="daily-platform-dot '+platform+'"></span>'+ (platform==='youtube'?'YouTube':'抖音')+'</td><td><span class="daily-channel-state '+tag+'">'+escape(info)+'</span>'+
-        (platform==='youtube'&&config?'<small class="daily-muted daily-channel-sub">'+escape(config.appHistoryGrant?.videos||config.appHistoryGrant?.shorts?'已配置 App 公开许可':'未配置 App 公开许可')+'</small>':'')+'</td>'+
+        (platform==='youtube'&&config?'<small class="daily-muted daily-channel-sub">'+escape(['videos','shorts'].some(k=>config.scopes?.[k]&&config.appHistoryGrant?.[k])?'已配置 App 公开许可':['videos','shorts'].some(k=>config.scopes?.[k]&&(config.privateHistoryGrant?.[k]||config.authorizedNew?.[k]))?'已有部分素材接入范围':config.automaticCatalogDiscovery?'仅目录收录':'未配置 App 公开许可')+'</small>':'')+'</td>'+
         '<td>'+escape(task)+'</td><td>'+actionMarkup(row)+'</td></tr>';
     }
     async function render(){
