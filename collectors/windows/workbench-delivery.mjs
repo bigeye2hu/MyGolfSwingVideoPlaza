@@ -42,6 +42,24 @@ export function deliveryStatus(home,config) {
   } finally { db.close() }
 }
 
+// Record the turn before opening the file: a missing MP4 has no delivery row yet.
+export function takeDeliveryTurn(home,config,tasks,now=Date.now) {
+  if(!tasks.length)return null
+  const db=deliveryDb(home)
+  try {
+    db.exec('BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS delivery_turns(origin TEXT,org TEXT,channel TEXT,source TEXT,at INTEGER,PRIMARY KEY(origin,org,channel,source))')
+    const at=now()
+    db.prepare('DELETE FROM delivery_turns WHERE at<?').run(at-7*86400000)
+    const times=new Map(db.prepare('SELECT channel,source,at FROM delivery_turns WHERE origin=? AND org=?')
+      .all(config.origin,config.orgId).map(r=>[r.channel+':'+r.source,r.at]))
+    const last=t=>times.get(t.channelId+':'+t.sourceVideoId)||0
+    const next=tasks.reduce((best,t)=>last(t)<last(best)?t:best)
+    db.prepare('INSERT OR REPLACE INTO delivery_turns VALUES(?,?,?,?,?)').run(...keyOf(config,next),at)
+    db.exec('COMMIT')
+    return next
+  } finally {db.close()}
+}
+
 // Only a checked receipt from this production workbench can suppress the same
 // source. Never convert a historical manual receipt into today's delivery.
 export function manualReceipts(directory,config) {

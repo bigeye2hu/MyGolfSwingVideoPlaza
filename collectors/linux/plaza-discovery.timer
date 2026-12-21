@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll the cloud for pending video plaza catalog batches
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

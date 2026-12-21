@@ -150,7 +150,7 @@ export function readPublicItem(item,request=publicRequest,proxyFor=windowsProxy)
 export function verifyPublicItem(item,request,proxyFor) {
   return readPublicItem(item,request,proxyFor).title
 }
-function publicChecks(home,config) {
+export function publicChecks(home,config,readMetadata=readPublicItem) {
   const db=new DatabaseSync(path.join(home,'youtube-catalog-checks.sqlite'))
   try {
     db.exec(`PRAGMA busy_timeout=8000; CREATE TABLE IF NOT EXISTS checks(
@@ -166,14 +166,15 @@ function publicChecks(home,config) {
     const get=db.prepare('SELECT title,checked,published_by FROM checks WHERE binding=? AND id=? AND channel=?')
     const save=db.prepare(`INSERT INTO checks(binding,id,channel,title,checked,published_by) VALUES(?,?,?,?,?,?)
       ON CONFLICT(binding,id,channel) DO UPDATE SET title=excluded.title,checked=excluded.checked,published_by=excluded.published_by`)
-    return {metadata(item) {
+    const existing=db.prepare('SELECT 1 FROM checks WHERE binding=? AND id=? AND channel=? AND already_present=1')
+    return {isExisting:item=>!!existing.get(key,item.id,item.channelId),metadata(item) {
       const args=[key,item.id,item.channelId],cached=get.get(...args)
       if(cached && cached.published_by!==null && Date.now()-cached.checked < (cached.title?86400000:900000)) {
         if(cached.title)return {title:cached.title,...(cached.published_by&&{sourcePublishedBy:cached.published_by})}
         throw Error('稍后重试公开作品页')
       }
       let metadata
-      try {metadata=readPublicItem(item)}
+      try {metadata=readMetadata(item)}
       catch(e) {save.run(...args,'',Date.now(),0);throw e}
       save.run(...args,metadata.title,Date.now(),metadata.sourcePublishedBy||0)
       return metadata
@@ -229,7 +230,7 @@ function catalogTurn(rotation,configs,demand){
 // claim and a verified VOD delivery can count towards the completed quota.
 export async function submitCatalogCandidates({home,config,call,initialDemand,isPaused,scanIssues=[],
     manifest=readWorkbenchManifest,rotationFor=openRotation,entriesFor=orderedEntries,historyFor=exclusions,
-    checks=publicChecks,isNew=observedAfterBaseline,now=Date.now}) {
+    checks=publicChecks,isNew=observedAfterBaseline,prepareKind,now=Date.now}) {
   if(config.environment!=='production'||!initialDemand?.remaining||isPaused())return null
   const rotation=rotationFor(home,config)
   try {
@@ -250,6 +251,7 @@ export async function submitCatalogCandidates({home,config,call,initialDemand,is
     try {
       rotation.arrange(channel.channelId,order[0])
       for(const kind of order){
+        prepareKind?.(channel,kind)
         const epoch=channel.scopeEpoch[kind],retries=rotation.retries(channel.channelId,kind,epoch)
         const newOnly=demand.eligibleScopes && channel.authorizedNew?.[kind]===true &&
           channel.privateHistoryGrant?.[kind]===false && channel.appHistoryGrant?.[kind]===false
@@ -267,7 +269,7 @@ export async function submitCatalogCandidates({home,config,call,initialDemand,is
           const item=next.value
           if(visited.has(item.id))continue
           visited.add(item.id)
-          if(isExcluded(item,history)){
+          if(isExcluded(item,history)||cache.isExisting?.(item)){
             if(retries.has(item.id))rotation.resolved(item,epoch)
             rotation.forgetDisplaced(item,epoch)
             report.duplicates++;continue

@@ -9,6 +9,7 @@
 | `admin-server/` | 管理首页、员工工作台、每日计划、静态服务 | 已从正式 Linux 的 `/opt/admin-server` 同步广场相关页面、脚本和依赖。 |
 | `video-auto-fill/` | Linux 采集与处理；抖音选片、VOD 上传、素材复核、分类及任务回写 | 已从 `/opt/video-auto-fill` 同步；运行中的工作进程入口是 `workbench_worker.py`。该目录还保留原有 `run.py` 流程，两者不应为同一计划重复启动。 |
 | `cloud-functions/videoPlaza/` | 云端计划、任务、去重、作品状态和 App 公共接口 | 收录了正式工作台云函数回读的脱敏源码。上线前在隔离环境核对配置和接口差异。 |
+| `collectors/linux/` | YouTube 公开频道核对、目录发现和云端批次回执 | 新适配器，默认关闭。生产切换前见[目录服务上线与回退](collectors/linux/README.md)。 |
 | `collectors/windows/` | Windows 站点、YouTube 频道同步、隔离下载和素材交付 | 收录宿主工作副本整理出的源码、安装说明及离线测试。来源及可核对的范围见交接记录。 |
 | `legacy/admin-panel/` | 历史页面 | 仅供查阅，不是部署入口。 |
 

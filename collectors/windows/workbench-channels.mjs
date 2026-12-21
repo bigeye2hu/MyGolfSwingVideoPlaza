@@ -33,7 +33,7 @@ function verifyTask(task,c,org) {
 }
 export async function readWorkbenchManifest(call,orgId,pageSize=100) {
   async function read() {
-    let configs,total,issues,aiClassificationEnabled,catalogDemand
+    let configs,total,issues,aiClassificationEnabled,catalogDemand,discoveryOwner
     const rows=new Map()
     for(let page=1;;page++) {
       const r=await call('GetYouTubeCollectorManifest',{orgId,page,pageSize,...catalogCapabilities})
@@ -43,6 +43,9 @@ export async function readWorkbenchManifest(call,orgId,pageSize=100) {
       r.configs.forEach(c=>verifyConfig(c,orgId))
       const configMap=new Map(r.configs.map(c=>[c.channelId,c]))
       const aiEnabled=r.aiClassificationEnabled===true
+      const owner=r.discoveryOwner??'windows'
+      if(!['linux','windows'].includes(owner)||(discoveryOwner && owner!==discoveryOwner))throw Error('频道扫描模式发生变化')
+      discoveryOwner=owner
       const demand=r.supportsChannelSequence===true?(r.catalogDemand??null):null
       if(demand && (!(typeof demand.runId==='string' && /^(?:\d{4}-\d{2}-\d{2}|manual_[0-9a-f]{32})$/.test(demand.runId)) ||
           !Number.isSafeInteger(demand.remaining) || demand.remaining<0 || demand.remaining>200))
@@ -67,7 +70,7 @@ export async function readWorkbenchManifest(call,orgId,pageSize=100) {
         if (rows.has(t.sourceVideoId)) throw Error('工作台分页出现重复来源')
         rows.set(t.sourceVideoId,t)
       }
-      if (rows.size===total) return {configs,rows,total,issues,aiClassificationEnabled,catalogDemand}
+      if (rows.size===total) return {configs,rows,total,issues,aiClassificationEnabled,catalogDemand,discoveryOwner}
     }
   }
   const first=await read()
@@ -75,7 +78,7 @@ export async function readWorkbenchManifest(call,orgId,pageSize=100) {
   // or edits an earlier page. Require the same complete result twice.
   if (first.total>pageSize) {
     const second=await read()
-    if (first.aiClassificationEnabled!==second.aiClassificationEnabled || JSON.stringify([...first.rows])!==JSON.stringify([...second.rows]) ||
+    if (first.discoveryOwner!==second.discoveryOwner || first.aiClassificationEnabled!==second.aiClassificationEnabled || JSON.stringify([...first.rows])!==JSON.stringify([...second.rows]) ||
         JSON.stringify([...first.configs])!==JSON.stringify([...second.configs])) throw Error('分页期间工作台任务发生变化，请重试')
   }
   return first
@@ -94,6 +97,7 @@ export async function syncWorkbenchChannels({home,orgId,call,loader,pageSize=100
   const errors=[], confirmed=new Set()
   const note=(channelId,sourceVideoId,e)=>errors.push({channelId,sourceVideoId,error:e.message})
   function proof(t) {
+    if(previous.discoveryOwner==='linux' && t.discoveryOwner==='linux' && t.state==='authorized' && t.verifiedAt && t.title)return {title:t.title}
     // The cache contains only selections validated against a channel's public
     // tab. It is separate from the main database which feeds Doremitech.
     if(t.state==='authorized'&&observedInChannel(home,binding,t))return {title:t.title}
@@ -113,6 +117,7 @@ export async function syncWorkbenchChannels({home,orgId,call,loader,pageSize=100
     catch (e) {note(t.channelId,t.sourceVideoId,e)}
   }
   for (const c of previous.configs.values()) for (const kind of tabs) if (c.scopes[kind]) {
+    if(previous.discoveryOwner==='linux')continue
     // With a daily plan, every new task must go through the author's turn.
     // Only tabs with a new-release grant need a full pre-grant baseline.
     if(binding.environment==='production'&&!c.authorizedNew[kind])continue

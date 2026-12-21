@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {createHash} from 'node:crypto'
-import {deliveryDb,deliveryStatus,deliverOne,reconcileFileId} from './workbench-delivery.mjs'
+import {deliveryDb,deliveryStatus,deliverOne,reconcileFileId,takeDeliveryTurn} from './workbench-delivery.mjs'
 
 function setup(t) {
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'huibei-delivery-'))
@@ -34,6 +34,16 @@ function setup(t) {
   const upload=async({beforeCommit,onReceipt})=>{state.uploads++;beforeCommit();onReceipt('vod-1')}
   return {home,config,task,media,grant,state,call,upload}
 }
+
+test('missing media does not monopolize subsequent delivery turns, including after restart',async t=>{
+  const f=setup(t),next={...f.task,sourceVideoId:'22222222222'},both=[f.task,next]
+  assert.equal(takeDeliveryTurn(f.home,f.config,both,()=>100),f.task)
+  fs.unlinkSync(f.media.localPath)
+  await assert.rejects(deliverOne(f))
+  assert.equal(f.state.uploads,0)
+  assert.equal(takeDeliveryTurn(f.home,f.config,both,()=>200),next)
+  assert.equal(takeDeliveryTurn(f.home,f.config,both,()=>300),f.task)
+})
 
 test('an existing offline file is delivered after reconnect; a lost draft reply and readback reuse one VOD and draft',async t=>{
   const f=setup(t)

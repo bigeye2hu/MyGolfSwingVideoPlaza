@@ -23,16 +23,16 @@ function expectedFilter(partner,kind) {
   return kind === 'videos' && partner.publicVideos === true ? 'Public' : 'Latest'
 }
 
-function openTab(partner,kind) {
-  const proxy = windowsProxy(partner.url)
-  const tab = parseHeader(publicRequest(partner.url+'/'+kind+'?hl=en&gl=US',proxy),kind,partner.url)
+export function openTab(partner,kind,request=publicRequest,proxyFor=windowsProxy) {
+  const proxy = proxyFor(partner.url)
+  const tab = parseHeader(request(partner.url+'/'+kind+'?hl=en&gl=US',proxy),kind,partner.url)
   if (tab.channel.id !== partner.id) throw Error('频道身份发生变化')
   return (filter,limit,stop,{resume,saveContinuation}={}) => {
     if(saveContinuation&&tab.unavailable)return {entries:[],hasMore:false,continuation:null,channelId:partner.id,kind}
     const publicVideos=kind==='videos' && filter==='Latest' && tab.chips?.some(c=>c.text==='Public')
     const selected=publicVideos?'Public':filter
     const list = readList(tab,kind,selected,limit,body =>
-      JSON.parse(publicRequest(site+'/youtubei/v1/browse',proxy,body)),
+      JSON.parse(request(site+'/youtubei/v1/browse',proxy,body)),
       {stop,resume,saveContinuation,alsoSelected:selected === 'Public' ? 'Latest' : undefined,
         allowDefaultOrder:selected==='Latest' && tab.chips?.length===0})
     if (list.error || list.unavailable) throw Error(list.error || '此栏目不可用')

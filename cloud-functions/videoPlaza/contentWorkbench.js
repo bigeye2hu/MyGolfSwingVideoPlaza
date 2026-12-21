@@ -38,13 +38,13 @@ const REVIEW_BLOCKS=new Set(['hidden','rejected','blocked','removed']);
 const manualQuality=review=>['manual','manual_review'].includes(review?.source);
 const qualityValue=review=>{const value=review?.qualityScore;return (typeof value==='number'||typeof value==='string'&&!!value.trim())&&Number.isFinite(Number(value))?Number(value):null;};
 
-function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar } = {}) {
+function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar,linuxDiscoveryKey='' } = {}) {
     youtubeOrgId=typeof youtubeOrgId==='string' && youtubeOrgId.length<=160 ? youtubeOrgId.trim() : '';
     const learning=createClassificationLearning(db,{now,audit});
-    const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube,searchScopes:tx=>youtubeChannels.searchScopes(tx),
+    const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube,linuxDiscovery:!!linuxDiscoveryKey,searchScopes:tx=>youtubeChannels.searchScopes(tx),
         revokedSources:(tx,ids,configs)=>youtubeChannels.revokedSources(tx,ids,configs)});
     const youtubeChannels=createYouTubeChannels(db,{orgId:youtubeOrgId,now,authorizedTransaction,uploadAvatar,discoverLinkedChannels:requireManagedYouTube,
-        catalogDemand:daily.catalogDemand,existingSource:existingYoutubeSource});
+        catalogDemand:daily.catalogDemand,existingSource:existingYoutubeSource,linuxDiscovery:!!linuxDiscoveryKey});
     const questions=createContentQuestions(db,{now,audit,authorizedTransaction,videoView,mutation:learning.mutation,saveMutation:learning.saveMutation});
     const mediaHealth=createMediaHealthService(db,{now,mediaInfo,validateProof:assertProof,prepareRepairIn:prepareHealthRepairIn,applyVerifiedIn:applyHealthVerifiedIn,audit});
     let initialization;
@@ -607,6 +607,10 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                 throw fail('LIVE_CONTENT_REQUIRED','已发布视频需保留作者和分类；如需重新整理，请先下架');
             }
             let saved={...plain(current),...patch,revision:(Number(current.revision)||0)+1,updatedAt:now(),updatedBy:actor.accountId||actor.id};
+            if(current.youtubeImport?.autoPublishCatalog && current.youtubeClassificationStatus==='pending' &&
+                (current.revision===1 || current.catalogTextEditRevision===current.revision) && !confirmed &&
+                Object.keys(params.video||{}).every(k=>['title','description','tags'].includes(k)))
+                saved.catalogTextEditRevision=saved.revision;
             if(current.youtubeClassificationStatus && (patch.categoryId!==undefined && patch.categoryId!==current.categoryId ||
                 params.video?.contentMetadata?.reviewStatus==='reviewed'))saved.youtubeClassificationStatus='manual';
             const mediaChanged=['vodFileId','vodURL'].some(key=>patch[key]!==undefined&&String(patch[key]||'')!==String(current[key]||''));
@@ -711,7 +715,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
         if (!origin?.autoPublishCatalog || !origin.privateReviewOnly ||
             workflow(existing)!=='pending_review' || existing.deleted) return video;
         const hold=reason=>({...video,publicationIssue:reason});
-        if (existing.revision!==1 || existing.youtubeClassificationStatus!=='pending')
+        if (!Number.isInteger(existing.revision) || (existing.revision!==1 && existing.catalogTextEditRevision!==existing.revision) || existing.youtubeClassificationStatus!=='pending')
             return hold('资料已由运营编辑，等待人工复核');
         if (!task.youtubeClassification?.screenForPublication || origin.vodFileId!==video.vodFileId ||
             origin.sourceVideoId!==video.sourceVideoId || video.rightsStatus!=='authorized' ||
@@ -1271,7 +1275,8 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                     if(video.publicationSource==='youtube_catalog' && workflow(video)==='published')saved.stage='published';
                     delete saved.youtubeClassification;
                     video.mediaIntegrityUpdatedAt=now();
-                    await daily.progress(tx,existing.youtubeImport?.dailyDate,'youtube',existing.sourceVideoId,'verified',existing.videoId);
+                    await daily.progress(tx,existing.youtubeImport?.dailyDate,'youtube',existing.sourceVideoId,'verified',existing.videoId,
+                        workflow(video)==='published' && isPublicVideo(video));
                     await videoRef.set(video);await audit(tx,{id:current.workerId||'content_worker',displayName:'素材检查',role:'worker'},'video.mediaVerified',video.videoId,existing,video);
                 } else if(params.status==='failed'&&existing&&mediaFingerprint(existing)===current.mediaFingerprint) {
                     await daily.progress(tx,existing.youtubeImport?.dailyDate,'youtube',existing.sourceVideoId,'released');
@@ -1315,7 +1320,8 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
             }
             if(['completed','needs_review','failed'].includes(params.status)) {
                 if(current.dailyCandidate)await daily.progress(tx,current.dailyDate,'douyin',current.sourceVideoId,
-                    video&&!saved.duplicate&&validIntegrity(video)&&httpURL(video.vodURL)&&video.vodFileId?'verified':'released',video?.videoId);
+                    video&&!saved.duplicate&&validIntegrity(video)&&httpURL(video.vodURL)&&video.vodFileId?'verified':'released',video?.videoId,
+                    !!video && workflow(video)==='published' && isPublicVideo(video));
                 saved.status=params.status==='needs_review'?'completed':params.status;
                 saved.error=params.error ? (typeof params.error==='object'?{code:clean(params.error.code),message:clean(params.error.message,1000),retryable:params.error.retryable!==false}:{message:clean(params.error,1000),retryable:true}) : null;
                 saved.completedAt=now();saved.leaseToken='';saved.leaseExpiresAt=0;
@@ -1368,6 +1374,14 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
     }
     async function handleInternal(name,params,token) {
         await ensureCollections();
+        if(['LinuxDiscoveryPlan','LinuxDiscoveryItem','LinuxDiscoveryReport','LinuxDiscoveryHandles','LinuxDiscoveryResolveHandle'].includes(name)){
+            if(!linuxDiscoveryKey || typeof params.discoveryKey!=='string' || !safeEqual(linuxDiscoveryKey,params.discoveryKey) ||
+                !youtubeOrgId || params.orgId!==youtubeOrgId)throw fail('DISCOVERY_DISABLED','目录服务身份或组织不匹配');
+            return db.runTransaction(async tx=>{
+                if(name==='LinuxDiscoveryReport')return daily.discoveryReport(tx,params);
+                return youtubeChannels.linuxAction(tx,name,params);
+            });
+        }
         const authActions={Login:'login',Logout:'logout',Me:'getSession',ChangePassword:'changePassword',ListStaff:'listAccounts',CreateStaff:'createAccount',UpdateStaff:'updateAccount',ResetStaffPassword:'resetPassword',SetStaffStatus:'setAccountStatus',
             SearchAppUsers:'searchAppUsers',GrantAppAccess:'grantAppAccess',BindAppAccount:'bindAppAccount',UnbindAppAccount:'unbindAppAccount',EnableStaffPasswordLogin:'enableStaffPasswordLogin'};
         if(authActions[name]) {

@@ -3,7 +3,7 @@ export {manualReceipts} from './workbench-delivery.mjs'
 import {fileURLToPath} from 'node:url'
 import {execFile,spawnSync} from 'node:child_process'
 import {promisify} from 'node:util'
-import {deliverOne,deliveryStatus,manualReceipts,reconcileFileId} from './workbench-delivery.mjs'
+import {deliverOne,deliveryStatus,manualReceipts,reconcileFileId,takeDeliveryTurn} from './workbench-delivery.mjs'
 import {uploadVod} from './vod-client/upload.mjs'
 import {catalogCapabilities,readWorkbenchConfig,openWorkbenchApi} from './workbench-api.mjs'
 import {sandboxAvailability} from './sandbox-worker.mjs'
@@ -86,7 +86,7 @@ async function dispatch([cmd='status',...args]) {
   }
   if (cmd==='check' && args.length===0) {
     const call=openWorkbenchApi(home,config)
-    const manifest=await call('GetYouTubeCollectorManifest',{orgId:config.orgId,page:1,pageSize:1})
+    const manifest=await call('GetYouTubeCollectorManifest',{orgId:config.orgId,page:1,pageSize:1,...catalogCapabilities})
     if (manifest.orgId!==config.orgId || manifest.success!==true) throw Error('工作台没有确认该组织的采集权限')
     return {configured:true,authenticated:true,environment:config.environment||'staging',orgId:config.orgId,username:config.username}
   }
@@ -129,12 +129,14 @@ async function dispatch([cmd='status',...args]) {
   const report={configured:true,orgId:config.orgId,waiting:candidates.length,errors:snapshot.errors||[]}
   if(handles?.resolved||handles?.error)report.handles=handles
   if (candidates.length) {
-    const task=candidates[0],media=local('handoff',task.sourceVideoId)
+    const task=takeDeliveryTurn(home,config,candidates)
     const stopRenewal=renewDuringUpload(call,config.orgId,capacity)
-    try {report.delivery=await deliverOne({home,config,task,media,call,upload:uploadVod,
-      aiClassificationEnabled:snapshot.aiClassificationEnabled,isPaused:()=>local('status').paused})}
+    try {const media=local('handoff',task.sourceVideoId)
+      report.delivery=await deliverOne({home,config,task,media,call,upload:uploadVod,
+        aiClassificationEnabled:snapshot.aiClassificationEnabled,isPaused:()=>local('status').paused})
+      report.delivery.sourceVideoId=task.sourceVideoId
+    } catch(error){report.errors.push({stage:'delivery',sourceVideoId:task.sourceVideoId,error:error.message})}
     finally {stopRenewal()}
-    report.delivery.sourceVideoId=task.sourceVideoId
   }
   if (config.environment==='production' && snapshot.catalogDemand?.remaining) {
     try {

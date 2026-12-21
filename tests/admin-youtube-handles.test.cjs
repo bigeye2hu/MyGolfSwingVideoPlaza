@@ -62,7 +62,7 @@ formTest('owner coach form stores a pending handle and preserves the resolved li
   doc.querySelector('#f_coachName').value = profile.name;
   doc.querySelector('#f_youtubeChannel').value = handle;
   doc.querySelector('#modalConfirmBtn').click();
-  await until(() => doc.querySelector('#daily-channels-admin').textContent.includes('待 Windows'));
+  await until(() => doc.querySelector('#daily-channels-admin').textContent.includes('待核对频道'));
   assert.equal(rows[0].externalLinks[0].url,handleUrl);
   assert.equal(doc.querySelector('#daily-channels-admin [data-cs=youtube-channel]'),null);
   window.openCoachModal(profile.id);
@@ -112,4 +112,34 @@ formTest('workbench author form retains the canonical ID while changing the disp
   assert.equal(writes[0].expectedRevision,profile.revision);
   assert.equal(row.externalLinks[0].url,fixedUrl);
   assert.equal(row.externalLinks[0].displayName,'Updated display');
+});
+
+formTest('editing only the catalog title does not submit workflow or material fields',async t=>{
+  const dom=new JSDOM(source('content-workbench.html'),{url:'https://test.invalid/plaza/content-workbench.html#library',runScripts:'outside-only'});
+  const {window}=dom,doc=window.document;
+  t.after(()=>window.close());
+  window.sessionStorage.setItem('content_workbench_token',randomUUID());
+  window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  window.HTMLElement.prototype.scrollIntoView=function(){};
+  const row={videoId:'fixture-video',title:'Original',workflowStatus:'pending_review',coachId:profile.id,
+    categoryId:'child',parentCategoryId:'parent',vodURL:'https://test.invalid/demo.mp4',revision:1,
+    rightsStatus:'authorized',youtubeImport:{autoPublishCatalog:true,privateReviewOnly:true}};
+  const writes=[];
+  window.fetch=async(_url,options)=>{
+    const payload=JSON.parse(options.body);
+    const actions={Me:{staff:{role:'manager'}},GetOptions:{coaches:[profile],categories:[{id:'parent',name:'Root'},{id:'child',parentId:'parent',name:'Child'}]},
+      ListVideos:{videos:[row],total:1,page:1},VideoDetail:{video:row},SaveVideo:{video:row}};
+    const name=payload.action.replace('contentWorkbench','');
+    if(name==='SaveVideo')writes.push(payload.video);
+    return {ok:true,json:async()=>structuredClone({success:true,...actions[name]})};
+  };
+  window.eval(source('content-workbench.js'));
+  await until(()=>doc.querySelector('[data-action=open-video]'));
+  doc.querySelector('[data-action=open-video]').click();
+  await until(()=>doc.querySelector('#video-form'));
+  const title=doc.querySelector('#video-form').elements.title;
+  title.value='Edited';title.dispatchEvent(new window.Event('input',{bubbles:true}));
+  doc.querySelector('[data-action=save-video]').click();
+  await until(()=>writes.length>0 && doc.querySelector('#save-state')?.textContent==='整理结果已保存' && doc.querySelector('[data-action=open-video]'));
+  assert.deepEqual(writes,[{title:'Edited'}]);
 });

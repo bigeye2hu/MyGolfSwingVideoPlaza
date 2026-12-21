@@ -70,7 +70,7 @@ function requireIdentity(id,kind) {
     if (typeof id!=='string' || !/^[\w-]{11}$/.test(id) || !kinds.includes(kind))
         throw fail('YOUTUBE_SOURCE_INVALID','来源作品编号或栏目无效');
 }
-function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uploadAvatar,catalogDemand,existingSource,discoverLinkedChannels=false}) {
+function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uploadAvatar,catalogDemand,existingSource,discoverLinkedChannels=false,linuxDiscovery=false}) {
     const configRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.CONFIG).doc(key(orgId,id));
     const taskRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.TASKS).doc(key(orgId,id));
     function requireOrg(params) {
@@ -201,11 +201,13 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         await configRef(tx,c.channelId).set(config);
         return {success:true,config:presentConfig(config)};
     }
-    async function register(tx,params,actor,manual) {
+    async function register(tx,params,actor,manual,linux=false) {
         const {kind,sourceVideoId:id}=params;
         requireIdentity(id,kind);
         const binding=manual?await coachBinding(tx,params.coachId):await currentBinding(tx,params.channelId);
         const c=binding.config, ref=taskRef(tx,id), old=await get(ref);
+        if(linuxDiscovery && !linux && !manual && old?.selection!=='manual')
+            throw fail('DISCOVERY_MOVED','频道目录由 Linux 维护，请更新采集站');
         checkTask(old,c,id,kind);
         if (!manual && (params.configRevision!==c.revision || !Number.isInteger(params.configRevision)))
             throw fail('EDIT_CONFLICT','频道配置已变更，请重新同步');
@@ -225,6 +227,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
                 selection:'catalog',state:'awaiting_rights',catalogRunId:params.runId,verifiedAt:timestamp,verifiedBy:actor.accountId,
                 createdAt:timestamp,updatedAt:timestamp,resultVideoId:''};
             task.catalogOrder='channel_sequence';
+            if(linux)task.discoveryOwner='linux';
             if(params.sourcePublishedBy!=null){
                 if(!validTimestamp(params.sourcePublishedBy))throw fail('YOUTUBE_INPUT_INVALID','作品发布时间上界无效');
                 task.sourcePublishedBy=params.sourcePublishedBy;
@@ -343,7 +346,9 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         }
         return revoked;
     }
-    async function list(tx,params,worker) {
+    async function list(tx,params,worker,linux=false) {
+        if(worker && linuxDiscovery && !linux && params.supportsLinuxDiscovery!==true)
+            throw fail('YOUTUBE_COLLECTOR_UPDATE_REQUIRED','请更新采集站后使用 Linux 目录模式');
         const {configs,issues}=worker?await workerChannels(tx):{configs:[(await coachBinding(tx,params.coachId)).config],issues:[]};
         const page=params.page??1,pageSize=params.pageSize??50;
         if (!Number.isSafeInteger(page)||page<1||!Number.isInteger(pageSize)||pageSize<1||pageSize>100)
@@ -353,8 +358,9 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const ordered=!!catalog && params.supportsChannelSequence===true;
         const scope=ordered && params.supportsEligibleScopes===true?await searchScopes(tx,configs):null;
         const catalogFields={...(worker?{supportsHandleResolution:true}:{}),...(ordered?
-            {supportsChannelSequence:true,catalogDemand:await catalogDemand(tx,undefined,undefined,false,!!scope,scope)}:
+            {supportsChannelSequence:true,catalogDemand:linuxDiscovery&&!linux ? null : await catalogDemand(tx,undefined,undefined,false,!!scope,scope)}:
             catalog?{catalogDemand:null}:{})};
+        if(worker)catalogFields.discoveryOwner=linuxDiscovery?'linux':'windows';
         if (worker && !configs.length) return {success:true,orgId,configs:[],tasks:[],issues,total:0,page,pageSize,aiClassificationEnabled:true,...catalogFields};
         // Page in stable channel/source order, excluding revoked/invalid
         // bindings from both totals and rows, without an unbounded IN filter.
@@ -509,7 +515,11 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if (!Object.hasOwn(YOUTUBE_ACTIONS,name)) throw fail('UNKNOWN_ACTION','未知 YouTube 操作');
         if(name==='ListYouTubeHandleJobs'||name==='ResolveYouTubeHandle'){
             if(params.orgId!==orgId)throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
-            return authorizedTransaction(actor,'youtube.import',tx=>name==='ListYouTubeHandleJobs'?handleJobs(tx,params):resolveHandle(tx,params));
+            return authorizedTransaction(actor,'youtube.import',tx=>{
+                if(!linuxDiscovery)return name==='ListYouTubeHandleJobs'?handleJobs(tx,params):resolveHandle(tx,params);
+                if(name==='ListYouTubeHandleJobs')return {success:true,orgId,jobs:[],nextAfter:''};
+                throw fail('DISCOVERY_MOVED','频道解析已交给 Linux');
+            });
         }
         if(name==='ListYouTubeAvatarJobs'||name==='FillYouTubeAvatar')return handleAvatar(name,params,actor);
         return authorizedTransaction(actor,YOUTUBE_ACTIONS[name],(tx,current)=>{
@@ -518,6 +528,13 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             return list(tx,params,name==='GetYouTubeCollectorManifest');
         });
     }
-    return {handle,authorizedVideo,canAutoPublishCatalog,markDraft,usableCategory,searchScopes,revokedSources};
+    async function linuxAction(tx,name,params){
+        if(name==='LinuxDiscoveryHandles')return handleJobs(tx,params);
+        if(name==='LinuxDiscoveryResolveHandle')return resolveHandle(tx,params);
+        if(name==='LinuxDiscoveryPlan')return list(tx,params,true,true);
+        if(params.selection!=='catalog')throw fail('YOUTUBE_INPUT_INVALID','目录服务只能登记批次候选');
+        return register(tx,params,{accountId:'linux_catalog'},false,true);
+    }
+    return {handle,linuxAction,authorizedVideo,canAutoPublishCatalog,markDraft,usableCategory,searchScopes,revokedSources};
 }
 module.exports={createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS};

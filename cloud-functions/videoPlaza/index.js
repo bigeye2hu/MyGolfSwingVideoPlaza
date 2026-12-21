@@ -166,6 +166,7 @@ const contentWorkbench = require('./contentWorkbench').createContentWorkbench(db
     youtubeOrgId: !!productionEnv && databaseEnv===productionEnv ? productionEnv :
         databaseEnv===process.env.PLAZA_YOUTUBE_STAGING_ENV ? process.env.PLAZA_YOUTUBE_ORG_ID : '',
     requireManagedYouTube:!!productionEnv && databaseEnv===productionEnv,
+    linuxDiscoveryKey:process.env.PLAZA_DISCOVERY_OWNER==='linux' ? process.env.PLAZA_LINUX_DISCOVERY_KEY : '',
     workerKey: process.env.CONTENT_WORKBENCH_WORKER_KEY || ADMIN_KEY,
     uploadSignature: getVodUploadSignature,
     mediaInfo: ({fileId})=>getVodMediaInfo({fileId,preferOriginal:true}),

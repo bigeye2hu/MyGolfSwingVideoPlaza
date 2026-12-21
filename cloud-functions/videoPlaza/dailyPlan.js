@@ -60,9 +60,13 @@ function remainingByPlatform(day,used,includePending) {
     return remainder;
 }
 function view(day) {
-    const completed=zero(),inFlight=zero();
+    const completed=zero(),inFlight=zero(),published=zero();
     for(const item of Object.values(day.slots||{})) {
-        if(item.phase==='verified')completed[item.platform]++;
+        if(item.phase==='verified'){
+            completed[item.platform]++;
+            if(typeof item.published!=='boolean')published[item.platform]=null;
+            else if(item.published && published[item.platform]!==null)published[item.platform]++;
+        }
         else inFlight[item.platform]++;
     }
     const {slots,scannedCoaches,catalogSelections,catalogReadySelections,catalogReadyAt,catalogGrantCheckKey,deliveryHash,...rest}=day;
@@ -70,7 +74,7 @@ function view(day) {
     const shortfall=day.countMode==='platform'?missing.douyin+missing.youtube:
         Math.max(0,day.goal.douyin+day.goal.youtube-completed.douyin-completed.youtube);
     const historical=Object.values(day.slots||{}).filter(slot=>slot.legacySubstitution).length;
-    return {...rest,completed,inFlight,shortfall,...(catalogSelections?.length?{catalogSelected:catalogSelections.length}:{}),...(historical?{legacySubstitutionCount:historical}:{})};
+    return {...rest,completed,inFlight,published,shortfall,catalogSelected:catalogSelections?.length||0,...(historical?{legacySubstitutionCount:historical}:{})};
 }
 function balance(day,online,heartbeat) {
     const {completed,inFlight}=view(day);
@@ -91,7 +95,7 @@ function balance(day,online,heartbeat) {
     day.reason=notes.join('。');
     return used;
 }
-function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=false,searchScopes,revokedSources}) {
+function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=false,linuxDiscovery=false,searchScopes,revokedSources}) {
     const ref=(tx,id)=>tx.collection(STATE).doc(id);
     const read=async(tx,id)=>{
         const record=await optional(ref(tx,id));
@@ -270,6 +274,8 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 (day.catalogSelections||[]).length>=day.goal.youtube;
             if(catalogChecked && heartbeat.supportsEligibleScopes && !heartbeat.available && done.youtube<day.goal.youtube)
                 catalogChecked=!await catalogDemand(tx,runId,undefined,false,true);
+            if(linuxDiscovery && done.youtube<day.goal.youtube)
+                catalogChecked=!!day.catalogExhaustedAt && !await catalogDemand(tx,runId,undefined,false,true);
             const responding=online || (heartbeat.supportsCatalogSampling && now()-heartbeat.seenAt<=onlineWindow);
             const freshScan=!day.catalogReadyAt || (online && heartbeat.seenAt>day.catalogReadyAt);
             const noYouTube=done.youtube>=day.allocated.youtube||
@@ -337,6 +343,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             receipt={execution:{...execution,run:{...view(target),didRun:!!target.startedAt}}};
         }
         return {success:true,...receipt,settings:{...settings,douyinEnabled:legacy?.enabled!==false},runWindowClosed,windowsOnline:online,latestHeartbeatAt:heartbeat.seenAt||null,day:today,manualRun:manual?view(manual):null,
+            discoveryOwner:linuxDiscovery?'linux':'windows',discoveryReport:linuxDiscovery?await read(db,'linux_catalog_status'):null,
             recentDays:recent.filter(r=>r?.state==='settled').slice(0,7).map(view)};
     }
     async function save(tx,input) {
@@ -367,7 +374,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
     async function heartbeat(tx,params) {
         if(typeof params.ready!=='boolean'||typeof params.scanned!=='boolean'||!Number.isSafeInteger(params.available)||params.available<0)
             throw failure('INVALID_HEARTBEAT','采集机可用状态无效');
-        const exhausted=params.catalogExhaustedRunId;
+        const exhausted=linuxDiscovery?null:params.catalogExhaustedRunId;
         const support=params.supportsCatalogSampling===true;
         const scoped=support && params.supportsChannelSequence===true && params.supportsEligibleScopes===true;
         if(scoped && params.scanned && (isManualRun(exhausted)||exhausted===dateAt(now()))) {
@@ -457,13 +464,29 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         await put(tx,lock,{date:runId,source:id});
         return runId;
     }
-    async function progress(tx,date,platform,source,phase,videoId) {
+    async function discoveryReport(tx,params){
+        const {state,runId,scopeKey}=params;
+        if(!['idle','scanning','selected','exhausted','failed'].includes(state) ||
+            (runId!=null && !isManualRun(runId) && !/^\d{4}-\d\d-\d\d$/.test(runId)))
+            throw failure('INVALID_DISCOVERY_REPORT','无效的目录状态');
+        if(state==='exhausted' && runId){
+            const scope=await searchScopes(tx),demand=await catalogDemand(tx,runId,undefined,false,true,scope);
+            if(demand?.scopeKey===scopeKey && scopeKey){
+                const id=isManualRun(runId)?runId:dailyId(runId),run=await read(tx,id);
+                if(run?.state==='running')await put(tx,id,{...run,catalogExhaustedAt:now(),catalogExhaustedScopeKey:scopeKey,
+                    catalogExhaustedBaseKey:demand.eligibleScopes?scope.eligibleKey:scope.allKey});
+            }
+        }
+        await put(tx,'linux_catalog_status',{state,runId:runId||null,seenAt:now()});
+        return {success:true};
+    }
+    async function progress(tx,date,platform,source,phase,videoId,published) {
         if(!date)return;
         const mark=({day})=>{
             const k=slotKey(platform,source),item=day.slots[k];
             if(!item||item.phase==='verified')return;
             if(phase==='released')delete day.slots[k];
-            else {item.phase=phase;item.videoId=videoId||'';item.updatedAt=now();}
+            else {item.phase=phase;item.videoId=videoId||'';item.updatedAt=now();if(phase==='verified' && typeof published==='boolean')item.published=published;}
         };
         if(isManualRun(date))await changeManual(tx,date,mark);
         else await change(tx,{date,mutate:mark});
@@ -492,6 +515,6 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 await put(tx,id,{...day,notice:outcome,deliveryHash:'',retryAt:now()+900000});
         });
     }
-    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reserve,uploadPermit,progress,notify,read,view};
+    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reserve,uploadPermit,progress,notify,read,view,discoveryReport};
 }
 module.exports={createDailyPlan,dateAt,clockAt,closeAt,view,balance,isManualRun};

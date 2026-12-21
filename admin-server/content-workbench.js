@@ -1006,7 +1006,8 @@
     if (video.publicationSource === 'youtube_catalog' && status === 'published') publication = '已自动发布到挥呗 App。';
     else if (autoCatalog && ['draft', 'pending_review'].includes(status)) publication = video.publicationIssue ?
       '尚未公开。' + video.publicationIssue : '正在等待自动发布检查。';
-    const saveNote = privateOnly && !autoCatalog ? '此作品的授权仅限组织内审核。' : '保存草稿不会自动发布。';
+    const saveNote = privateOnly && !autoCatalog ? '此作品的授权仅限组织内审核。' :
+      autoCatalog && status==='pending_review' && !video.publicationIssue ? '只改标题、说明或标签不会中止自动发布。' : '保存草稿不会自动发布。';
     return `<div class="review-footer"><div>${publication ? `<p data-catalog-publication>${escape(publication)}</p>` : ''}<p id="save-state" class="small muted">${saveNote}</p></div><div class="button-row">${status === 'published' ? button('offline-video', '下架', '', 'danger') : status === 'offline' || status === 'rejected' ? button('restore-video', '恢复为草稿') : ''}${['draft', 'pending_review'].includes(status) ? button('reject-video', '不采用', '', 'quiet') : ''}${button('save-video', '保存整理结果', !media && (!advanced() || video.legacyCandidate) ? 'disabled' : '')}${!privateOnly && !['offline', 'rejected'].includes(status) ? button('publish-video', status === 'published' ? '保存并更新发布' : '保存并发布', !media || mediaPublishBlocked(video) ? 'disabled' : '', 'primary') : ''}</div></div>`;
   }
   function renderVideoDetail(response) {
@@ -1034,6 +1035,7 @@
     }
     classificationUI?.renderDetail(response,form);
     questionsUI?.renderDetail(response,form);
+    initialVideoFields.set(form,new Map(Array.from(form.elements,field=>[field.name,field.value])));
     if (!media && (!advanced() || video.legacyCandidate)) $$('input,textarea,select', form).forEach(control => { control.disabled = true; });
     form.addEventListener('submit', event => event.preventDefault());
     form.addEventListener('input', event => { if (event.target.name === 'qualityScore') return; state.detailDirty = true; $('#save-state').textContent = '有尚未保存的修改'; });
@@ -1042,6 +1044,14 @@
     form.elements.parentCategoryId.addEventListener('change', () => { form.elements.categoryId.innerHTML = optionRows(categories().filter(category => category.parentId === form.elements.parentCategoryId.value), '', '请选择二级分类'); });
     $('#review-video')?.addEventListener('error', () => { $('#review-play-error').hidden = false; state.playbackFailed = true; if ($('#media-refresh-controls') && !video.legacyCandidate) $('#media-refresh-controls').hidden = false; });
     scheduleDetailMediaPoll();
+  }
+  const initialVideoFields = new WeakMap();
+  function videoSaveFields(patch) {
+    const form=$('#video-form'), initial=initialVideoFields.get(form);
+    if (!initial || patch.qualityReview || patch.questionIds) return patch;
+    const changed=Object.keys(patch).filter(key=>initial.get(key)!==form.elements.namedItem(key)?.value);
+    return changed.every(key=>['title','description','tags'].includes(key)) ?
+      Object.fromEntries(changed.map(key=>[key,patch[key]])) : patch;
   }
   function videoPatch() {
     const form = $('#video-form'); const invalid = form.querySelector(':invalid'); if (invalid?.closest('details')) invalid.closest('details').open = true; if (!form.reportValidity()) return null;
@@ -1087,7 +1097,7 @@
     state.detailBusy = true; detailControls(true); setFormError('#video-error', '');
     try {
       if (patch) {
-        const params={videoId:id,video:patch,expectedRevision:state.video.revision,expectedUpdatedAt:state.video.updatedAt};
+        const params={videoId:id,video:videoSaveFields(patch),expectedRevision:state.video.revision,expectedUpdatedAt:state.video.updatedAt};
         savedBeforeRefresh = await api('SaveVideo', {...params,clientMutationId:mutationId('SaveVideo',params)});
         if (!savedBeforeRefresh.video) throw new Error('保存结果暂未确认，视频资料尚未刷新。请重新打开后核对。');
         state.video = savedBeforeRefresh.video; state.savedVideo = savedBeforeRefresh.video; state.detailDirty = false;
@@ -1114,7 +1124,7 @@
     state.detailBusy = true; detailControls(true); setFormError('#video-error', '');
     const id = videoId(state.video), expectedUpdatedAt = state.video.updatedAt;
     try {
-      const params={videoId:id,video:patch,expectedUpdatedAt,expectedRevision:state.video.revision};
+      const params={videoId:id,video:videoSaveFields(patch),expectedUpdatedAt,expectedRevision:state.video.revision};
       const saved = await api('SaveVideo', {...params,clientMutationId:mutationId('SaveVideo',params)});
       if (!saved.video) throw new Error('保存结果暂未确认，请重新打开视频核对。');
       state.detailDirty = false; state.video = saved.video;

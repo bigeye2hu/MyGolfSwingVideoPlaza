@@ -34,18 +34,18 @@
       escape(day.completed?.youtube ?? 0) + '</td><td>' + escape(day.shortfall ?? 0) + '</td><td>' +
       escape(noticeLabels[day.notice] || day.notice || '无需通知') + '</td></tr>').join('');
     return '<details><summary>最近结算记录</summary><table class="daily-table"><thead><tr><th>日期</th><th>目标</th>' +
-      '<th>抖音完成</th><th>YouTube 完成</th><th>缺额</th><th>邮件</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
+      '<th>抖音已验素材</th><th>YouTube 已验素材</th><th>缺额</th><th>邮件</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
   }
 
   function platformTable(totals, caption) {
     const rows = kinds.map(([key, name]) => '<tr><th scope="row">' + name + '</th>' +
-      ['goal','inFlight','completed'].map(field => '<td>' +
+      ['goal','inFlight','completed','published'].map(field => '<td>' +
         escape(totals[field]?.[key] ?? '—') + '</td>').join('') + '</tr>').join('');
     const legacyCount = totals.legacySubstitutionCount;
     const legacyNote = Number.isInteger(legacyCount) && legacyCount > 0 ?
       '<p>其中 ' + legacyCount + ' 条在规则更新前由其他平台补齐，已保留原记录。</p>' : '';
     return '<table class="daily-table"><caption>' + escape(caption) +
-      '</caption><thead><tr><th>平台</th><th>目标条数</th><th>处理中</th><th>素材检查通过</th></tr></thead><tbody>' +
+      '</caption><thead><tr><th>平台</th><th>目标条数</th><th>处理中</th><th>素材检查通过</th><th>已确认发布（交付时）</th></tr></thead><tbody>' +
       rows + '</tbody></table>' + legacyNote + (totals.catalogSelected > 0 ?
         '<p>YouTube 从频道目录选入 ' + escape(totals.catalogSelected) + ' 条。可在「采集设置与任务」查看逐条进度。</p>' : '');
   }
@@ -53,9 +53,9 @@
   function manualSummary(batch) {
     if (!batch) return '';
     const status = {running:sum(batch.inFlight) ? '处理中' : '等待采集机处理',
-      completed:'已完成',exhausted:batch.catalogSelected ? '可处理作品不足，批次已结束' : '候选不足，批次已结束'}[batch.state] || batch.state;
+      completed:'素材目标已达成',exhausted:batch.catalogSelected ? '可处理作品不足，批次已结束' : '候选不足，批次已结束'}[batch.state] || batch.state;
     return '<section data-daily="manual"><h4>最近的手动批次</h4><p>' +
-      escape(beijing(batch.startedAt)) + ' 开始 · ' + escape(status) + ' · 已完成 ' +
+      escape(batch.runId||'') + ' · ' + escape(beijing(batch.startedAt)) + ' 开始 · ' + escape(status) + ' · 已验素材 ' +
       sum(batch.completed) + ' / ' + sum(batch.goal) + ' 条</p>' + platformTable(batch, '独立批次进度') +
       (['running','exhausted'].includes(batch.state) && batch.reason ? '<p>' + escape(batch.reason) + '</p>' : '') + '</section>';
   }
@@ -66,11 +66,15 @@
     const goal = active.goal ? sum(active.goal) : settings.douyinCount + settings.youtubeCount;
     const confirmed = active.didRun && Number.isInteger(active.shortfall) ? Math.max(0, goal - active.shortfall) : sum(active.completed);
     const status = !settings.revision ? '待启用' : !settings.enabled ? '已暂停' :
-      active.state === 'running' && goalReached(active) ? '今日目标已达成' : states[active.state] || '等待启动';
-    return '<div class="daily-overview"><div><span>当日完成</span><strong>' + confirmed + ' / ' + escape(goal) +
+      active.state === 'running' && goalReached(active) ? '今日素材目标已达成' : states[active.state] || '等待启动';
+    const discovery=response.discoveryReport;
+    const labels={idle:'等待批次',scanning:'正在查找作品',selected:'已选入作品',exhausted:'本轮目录已查完',failed:'目录检查失败'};
+    return '<div class="daily-overview"><div><span>当日已验素材</span><strong>' + confirmed + ' / ' + escape(goal) +
       '</strong></div><div><span>计划状态</span><strong>' + status + '</strong></div><div><span>Windows 采集机</span><strong>' +
-      (windowsOnline === true ? '在线' : '离线') + '</strong>' +
+      (windowsOnline === true ? '可领取' : '未就绪') + '</strong>' +
       (response.latestHeartbeatAt ? '<small>最近联系 ' + escape(beijing(response.latestHeartbeatAt)) + '</small>' : '') + '</div></div>' +
+      (response.discoveryOwner==='linux'?'<p>Linux 目录：'+escape(labels[discovery?.state]||'尚无回执')+
+        (discovery?.seenAt?' · '+escape(beijing(discovery.seenAt)):'')+'</p>':'') +
       platformTable(active, (active.date || '今日') + ' · 北京时间 22:00 结算') +
       (['running','settled'].includes(active.state) && !goalReached(active) && active.shortfall !== 0 && active.reason ? '<p>' + escape(active.reason) + '</p>' : '') +
       (active.state === 'settled' ? '<p>当日缺额 ' + escape(active.shortfall ?? 0) + ' 条' +
@@ -156,7 +160,7 @@
               execution.reused ? '已找到同一手动批次，进度见下表。' : '独立批次已入队，进度见下表。';
           } else {
             message = execution.runId !== response.day?.date ? execution.runId + ' 的每日计划已受理。' :
-              goalReached(response.day) ? '今天的目标已完成，本次新增任务 0 条。' :
+              goalReached(response.day) ? '今天的素材目标已完成，本次新增任务 0 条。' :
               '今天的计划已启动，进度见下表。';
           }
           acknowledgeRun(params.requestId);
@@ -238,6 +242,6 @@
     return JSON.stringify(fields(before)) === JSON.stringify(fields(after));
   }
   window.huibeiYouTubeChannel = {parse:parseChannel,sameLinks,
-    pending:'待 Windows 核对频道。采集机上线同步后，请刷新查看采集设置。'};
+    pending:'待核对频道。目录服务同步后，请刷新查看采集设置。'};
   window.huibeiDailyAutomation = {mount};
 })();

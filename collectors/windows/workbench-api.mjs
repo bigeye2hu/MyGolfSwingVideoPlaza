@@ -4,7 +4,7 @@ import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 
-export const catalogCapabilities=Object.freeze({supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true})
+export const catalogCapabilities=Object.freeze({supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true,supportsLinuxDiscovery:true})
 const handleOperations=new Set(['ListYouTubeHandleJobs','ResolveYouTubeHandle'])
 const operations = new Set(['GetYouTubeCollectorManifest','ConfirmYouTubeDiscovery',
   'GetYouTubeDraft','GetYouTubeUploadSignature','CommitYouTubeDraft','HeartbeatYouTubeCollector','ClaimYouTubeDailySlot',
