@@ -59,6 +59,10 @@ test('reads metadata only, never claims playback and never invents a publish dat
   assert.equal(catalog.readMetadata(item).sourcePublishedBy,Date.parse('2026-12-01T00:00:00Z')+36*3600000-1)
   info.publish_date='2 days ago'
   assert.deepEqual(catalog.readMetadata(item),{title:'Fixture'})
+  info.date_text='Dec 10, 2026'
+  assert.equal(catalog.readMetadata(item).sourcePublishedBy,Date.parse('2026-12-10T00:00:00Z')+36*3600000-1)
+  info.date_text='Feb 30, 2026'
+  assert.deepEqual(catalog.readMetadata(item),{title:'Fixture'})
   info.is_private=true
   assert.throws(()=>catalog.readMetadata(item),/核实/)
 })

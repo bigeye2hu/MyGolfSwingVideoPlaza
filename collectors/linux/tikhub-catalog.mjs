@@ -40,6 +40,13 @@ function publishedBy(value){
     /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value)?Date.parse(value):NaN
   return Number.isSafeInteger(end)&&end>0?end:undefined
 }
+function displayedDate(value){
+  if(typeof value!=='string')return undefined
+  const match=/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([0-9]{1,2}), ([0-9]{4})$/.exec(value)
+  if(!match)return undefined
+  const month='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(match[1])+1
+  return match[3]+'-'+String(month).padStart(2,'0')+'-'+match[2].padStart(2,'0')
+}
 const handleValue=value=>{
   if(typeof value!=='string')return ''
   try{
@@ -99,7 +106,7 @@ export function createTikHubCatalog({request}){
     // This is catalog metadata, not evidence of playback or authorization.
     // Never use any media fields from the provider. Publication dates that
     // are missing or relative are not evidence for a historical cutoff.
-    const sourcePublishedBy=publishedBy(info.publish_date)
+    const sourcePublishedBy=publishedBy(info.publish_date)??publishedBy(displayedDate(info.date_text))
     return {title:info.title.trim().slice(0,500),...(sourcePublishedBy?{sourcePublishedBy}:{})}
   }
   function list(partner,kind,stop){

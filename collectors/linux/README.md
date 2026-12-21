@@ -21,7 +21,7 @@
 
 正式机可单独安装 Node 到 `/opt/plaza-discovery/runtime/bin/node`，不修改系统 Node 或抖音服务。用 `/opt/plaza-discovery/runtime/bin/node --test collectors/linux/discovery.test.mjs` 检查本机 SQLite、目录进程和回执；这项测试使用合成频道，不接外网、不需要云端密钥或 Windows。它不能证明 YouTube 可达或上传已经成功。
 
-已经以安全方式注入上述 TikHub 环境变量后，可以使用 `/opt/plaza-discovery/runtime/bin/node collectors/linux/discovery.mjs --probe UCJZ2-QLv4tZ5DgcFY4nETgA` 只读核对 Louis 普通视频和 Shorts 的前两页。只输出频道 ID 和页数计数；此命令不需要云端工作台凭据，不创建任务，不上传或发布，成功的 API 请求可能计费。生产模式会按原云端批次逐步选片。视频详情的发布时间缺失时不猜测，历史截止范围仍由云端核验；对必须使用专用公开筛选的频道，TikHub 不能确认筛选时保留原检查点，不算扫描完毕。
+已经以安全方式注入上述 TikHub 环境变量后，可以使用 `/opt/plaza-discovery/runtime/bin/node collectors/linux/discovery.mjs --probe UCJZ2-QLv4tZ5DgcFY4nETgA` 只读核对 Louis 普通视频和 Shorts 的前两页、抽查作品身份和发布日期。只输出目录计数、公开作品 ID 和核对状态；此命令不需要云端工作台凭据，不创建任务，不上传或发布，成功的 API 请求可能计费。生产模式会按原云端批次逐步选片。视频详情优先采用结构化发布日期，其次仅接受详情中的明确英文日历日期，不用相对时间猜测，历史截止范围仍由云端核验；对必须使用专用公开筛选的频道，TikHub 不能确认筛选时保留原检查点，不算扫描完毕。
 
 - 同一测试频道、目标 1 条，先让 Windows 离线，再点「立即执行」。记录批次 A；后台应出现目录选入 1、已验 0、已确认发布 0。然后启动 Windows，核对同一个来源 ID 的 FileId、分类结果以及普通 App 用户可搜到并播放的唯一作品。
 - 频道出现另一条新测试作品后再执行一批，记录批次 B；用相同方法核对第二条。重试原任务、重启采集机后，第一条的 FileId 不变，不新增重复作品。若频道仍有其他候选，应按配置的栏目和顺序核对实际选中的 ID；要单独验证新增，就用只含这两条的测试频道。

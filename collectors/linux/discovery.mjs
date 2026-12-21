@@ -79,6 +79,7 @@ async function main(){
       const metadata=sample?catalog.readMetadata({id:sample.id,channelId:id,kind}):null
       console.log(JSON.stringify({kind,channelId:id,firstPage:head.entries.length,
         secondPage:second?.entries.length??null,hasMore:second?.hasMore??head.hasMore,
+        uniqueIds:new Set([...head.entries,...(second?.entries||[])].map(e=>e.id)).size,
         sampleId:sample?.id??null,metadataConfirmed:!!metadata,publicationDateConfirmed:!!metadata?.sourcePublishedBy}))
     }
     return
