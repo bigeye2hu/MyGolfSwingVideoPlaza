@@ -14,6 +14,7 @@ node_modules/
 video-auto-fill/data/*
 !video-auto-fill/data/.gitkeep
 .collector/
+/collectors/windows/downloads/
 *.sqlite*
 *.db
 *.log

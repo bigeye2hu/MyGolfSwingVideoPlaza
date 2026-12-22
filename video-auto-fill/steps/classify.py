@@ -4,10 +4,65 @@ Step 5: LLM 自动分类 + 标签生成
 """
 from utils.llm import call_llm
 import json
+import re
 from steps.fetch_whitelist import create_category
 
 PENDING_SUBCATEGORY = "pending_subcategory"
 PROMPT_VERSION = "classification-v2-reviewed-examples"
+YOUTUBE_PROMPT_VERSION = "classification-v3-youtube-leaves"
+
+
+def _category_answer(value):
+    if not isinstance(value, str):
+        return ""
+    result = value.strip()
+    fenced = re.fullmatch(r"```(?:json|text)?\s*([\s\S]*?)\s*```", result, flags=re.I)
+    if fenced:
+        result = fenced.group(1).strip()
+    try:
+        parsed = json.loads(result)
+    except ValueError:
+        return result.strip("`\"'").strip()
+    if isinstance(parsed, str):
+        return parsed.strip()
+    if type(parsed) is int:
+        return result
+    if isinstance(parsed, dict):
+        values = {parsed[k].strip() for k in ("id", "categoryId", "category_id", "parentId")
+                  if isinstance(parsed.get(k), str) and parsed[k].strip()}
+        return values.pop() if len(values) == 1 else ""
+    return ""
+
+
+def match_youtube_category(title, description, categories_data, *, summary="", examples=None, trace=None):
+    # Select a real leaf directly: a valid leaf from another branch must not
+    # be discarded because the preceding model response chose a different parent.
+    parents = {p["id"]: p for p in categories_data.get("parentCategories", [])
+               if not p["id"].startswith("pending_") and not p.get("deleted") and not p.get("hiddenInApp")}
+    leaves = {c["id"]: c for c in categories_data.get("categories", [])
+              if c.get("parentId") in parents and not c["id"].startswith("pending_") and not c.get("deleted") and not c.get("hiddenInApp")}
+    if not leaves:
+        return PENDING_SUBCATEGORY, "没有可用的二级分类"
+    choices = [{"id": c["id"], "name": c["name"], "parent": parents[c["parentId"]]["name"],
+                "description": c.get("description") or ""} for c in leaves.values()]
+    prompt = ("请根据这条高尔夫视频本身的标题及介绍，从现有二级分类中选择一个最匹配的ID。\n"
+              "跨技术主题或下场实战类内容，若现有综合教学或下场实践等类别准确涵盖内容，可选择该类别；"
+              "不要误把普通比赛或装备展示归为具体挥杆动作。只有确实没有匹配类别时返回 none。\n"
+              "仅返回 JSON 对象，例如 {\"id\":\"实际二级分类ID\"} 或 {\"id\":\"none\"}。"
+              "\n\n视频资料：" + json.dumps({"title": title, "description": description}, ensure_ascii=False)
+              + "\n\n可选二级分类：" + json.dumps(choices, ensure_ascii=False)
+              + _learning_context(summary, examples))
+    raw = call_llm(prompt, receipt=trace.setdefault("childResponse", {}) if trace is not None else None)
+    if trace is not None:
+        trace.update(childRaw=raw, promptVersion=YOUTUBE_PROMPT_VERSION)
+    category = _category_answer(raw)
+    if category in leaves:
+        return category, None
+    if category and category.lower() != "none":
+        matches = [c["id"] for c in leaves.values() if c["name"] == category]
+        if len(matches) == 1:
+            return matches[0], None
+    return PENDING_SUBCATEGORY, "二级分类未匹配，等待自动重试"
 
 
 def _learning_context(summary="", examples=None):
@@ -72,11 +127,11 @@ def match_category(title: str, description: str, categories_data: dict, allow_cr
     返回 (category_id, notification_message)
     """
     # ── 阶段1：一级分类 ──
-    parent_result = call_llm(_build_parent_prompt(title, description, categories_data, summary, examples))
+    parent_result = call_llm(_build_parent_prompt(title, description, categories_data, summary, examples),
+                             receipt=trace.setdefault("parentResponse", {}) if trace is not None else None)
     if trace is not None:
         trace.update(parentRaw=parent_result, promptVersion=PROMPT_VERSION)
-    if parent_result:
-        parent_result = parent_result.strip().strip('`"\'').strip()
+    parent_result = _category_answer(parent_result)
     print(f"    LLM一级分类: {parent_result}")
 
     if not parent_result or parent_result.lower() == "none":
@@ -102,14 +157,15 @@ def match_category(title: str, description: str, categories_data: dict, allow_cr
     print(f"    ✅ 一级分类: {parent_name} ({parent_id})")
 
     # ── 阶段2：二级分类 ──
-    child_result = call_llm(_build_child_prompt(title, description, parent_id, categories_data, summary, examples))
+    child_result = call_llm(_build_child_prompt(title, description, parent_id, categories_data, summary, examples),
+                            receipt=trace.setdefault("childResponse", {}) if trace is not None else None)
     if trace is not None:
         trace["childRaw"] = child_result
     if not child_result:
         print(f"    ⚠️ 二级分类匹配失败，放入待分类")
         return PENDING_SUBCATEGORY, "二级分类未匹配，已放入「待分类」"
 
-    child_result = child_result.strip().strip('`"\'').strip()
+    child_result = _category_answer(child_result)
     # An LLM suggestion cannot silently change the public navigation taxonomy.
     if child_result.lower().startswith("create_new:"):
         if not allow_create:

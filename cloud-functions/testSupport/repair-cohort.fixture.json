@@ -1,0 +1,14 @@
+{
+  "version": "offline-fixture-v1",
+  "entries": [
+    {
+      "videoId": "fixture-repair-video",
+      "sourceId": "123456789",
+      "oldVodFileId": "1000000000001111",
+      "oldVodURL": "https://1000000001.vod-qcloud.com/fixture-old.mp4",
+      "expectedDuration": 235,
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "fileBytes": 12345
+    }
+  ]
+}

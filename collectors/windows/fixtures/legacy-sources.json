@@ -1,0 +1,22 @@
+{
+  "primary": {
+    "id": "UCLLLLLLLLLLLLLLLLLLLLLL",
+    "url": "https://www.youtube.com/@fixture_primary/videos",
+    "directory": "fixture_primary",
+    "verifiedSample": "fixtureID01",
+    "manualSample": "fixtureID02"
+  },
+  "partners": {
+    "fixtureA": {
+      "id": "UCAAAAAAAAAAAAAAAAAAAAAA",
+      "url": "https://www.youtube.com/@fixture_a",
+      "title": "Fixture A"
+    },
+    "fixtureB": {
+      "id": "UCBBBBBBBBBBBBBBBBBBBBBB",
+      "url": "https://www.youtube.com/@fixture_b",
+      "title": "Fixture B",
+      "publicVideos": true
+    }
+  }
+}

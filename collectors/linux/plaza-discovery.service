@@ -1,0 +1,18 @@
+[Unit]
+Description=Video plaza public channel discovery
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=plaza-discovery
+Environment=PATH=/opt/plaza-discovery/runtime/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/etc/huibei/plaza-discovery.env
+WorkingDirectory=/opt/video-plaza
+ExecStart=/usr/bin/env node collectors/linux/discovery.mjs
+TimeoutStartSec=5min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077

@@ -541,13 +541,13 @@
   }
   async function renderAutomation(version) {
     if (!advanced() || version !== state.routeVersion) return;
-    const partners = coaches().filter(coach => youtubeChannelUrl(coach.externalLinks));
-    $('#page-content').innerHTML = pageHead('采集自动化', '按每日目标安排抖音和 YouTube 任务。') +
+    $('#page-content').innerHTML = pageHead('采集自动化', '') +
       '<div id="daily-plan-staff"></div>' +
-      `<section class="daily-channels"><h3>YouTube 频道与任务</h3>
-        ${partners.length ? partners.map(coach => `<div class="daily-channel"><span>${escape(coach.name || coach.id)}</span>${button('youtube-config', '采集设置与任务', `data-id="${attr(coach.id)}"`)}</div>`).join('') : '<p>请在作者资料中登记想要跟踪的 YouTube 频道。</p>'}
+      `<section class="daily-channels"><h3>平台频道与采集任务</h3><div id="daily-channels-staff"></div>
         <a class="button-link" href="#authors">管理作者与频道</a>
         <a class="button-link" href="#diagnostics">查看处理任务</a></section>`;
+    window.huibeiDailyAutomation.mountChannels($('#daily-channels-staff'),coaches(),api,({coach,platform})=>
+      platform==='youtube'?button('youtube-config','设置 / 任务',`data-id="${attr(coach.id)}"`):'<a class="button-link" href="#authors">配置</a>');
     await window.huibeiDailyAutomation.mount($('#daily-plan-staff'), api);
   }
   async function retryTask(id, element) {
@@ -623,14 +623,17 @@
     }
     if (!active()) return;
     let config = initial.config, taskRequest = 0, taskPage = 1;
+    const automatic = config.automaticCatalogDiscovery === true;
+    let materialChanged=false;
     const kinds = [['videos', '普通视频'], ['shorts', 'Shorts']];
     const grantFields = [
       ['privateHistoryGrant', '下载、存入腾讯云并在组织内预览'],
       ...(state.role === 'owner' ? [['appHistoryGrant', '下载、存入腾讯云并在挥呗 App 自动公开发布']] : [])
     ];
-    panel.innerHTML = `<form id="youtube-scopes" class="form-stack"><h3>频道扫描范围</h3>
+    panel.innerHTML = `<form id="youtube-scopes" class="form-stack"><h3>${automatic ? '自动目录收录' : '频道扫描范围'}</h3>
+      ${automatic ? '<p class="hint">登记频道即纳入普通视频与 Shorts 的目录发现。每日计划统一分配名额，无须分别开启栏目或选择历史、新发作品。</p><details id="youtube-material-settings"><summary>已有素材使用记录（仅在范围变更时调整）</summary>' : ''}
       <p class="hint">先轮到尚未安排或最久未安排的频道。每次轮到该频道，按主页顺序选一条未进过任务队列的作品，首页选完再继续翻历史作品。</p>
-      ${kinds.map(([kind, name]) => `<div class="card padded"><label class="check-line"><input type="checkbox" name="${kind}"> 扫描${name}</label>
+      ${kinds.map(([kind, name]) => `<div class="card padded"><label class="check-line"><input type="checkbox" name="${kind}"> ${automatic ? '素材使用范围包含' : '扫描'}${name}</label>
         <label class="check-line"><input type="checkbox" name="grant-${kind}"> 新增${name}已获准下载、上传及组织内预览</label></div>`).join('')}
       <details id="youtube-history-grants"><summary>频道作品许可</summary>
         ${grantFields.map(([key, purpose]) => `<fieldset><legend>${purpose}</legend>
@@ -639,12 +642,12 @@
           <label>许可依据<textarea name="${key}-evidence" maxlength="1000" rows="2"></textarea></label></fieldset>`).join('')}
         <p class="hint">每种用途默认只覆盖登记许可时已发布的作品，首发时间无法确认的保留为候选。只有书面或开放许可明确涵盖后续作品时，才勾选覆盖今后作品。请填写许可范围和凭证编号或出处。</p>
         <p class="hint">${state.role === 'owner' ? '撤销公开许可会停止该栏目的后续自动发布。已公开的作品可在视频管理中下架。' : 'App 自动公开发布由负责人设置。'}</p>
-      </details>
+      </details>${automatic ? '</details>' : ''}
       <label>AI 未能分类时使用（选填）<select name="categoryId">${optionRows(categories().filter(item => item.parentId).map(item =>
         ({id:item.id, name:[categoryName(item.parentId), item.name].filter(Boolean).join(' › ')})), config.categoryId || '', '留给人工选择')}</select>
       <small class="field-hint">AI 根据每条视频的标题和介绍选择分类，频道介绍作为参考。审核时可以调整。</small></label>
       <p id="youtube-config-note" class="hint" role="status"></p><p id="youtube-config-error" class="inline-error" role="alert" hidden></p>
-      <button type="submit" class="primary">保存跟踪设置</button></form>
+      <button type="submit" class="primary">保存${automatic ? '配置' : '跟踪设置'}</button></form>
       <details><summary>手动添加已获授权的单条作品</summary><form id="youtube-select" class="form-stack"><label>作品链接或视频 ID<input name="source" required maxlength="512" autocomplete="off"></label>
       <label>栏目<select name="kind"><option value="videos">普通视频</option><option value="shorts">Shorts</option></select></label>
       <label>下载、上传及内部预览的许可依据<textarea name="rightsEvidence" maxlength="1000" rows="2"></textarea>
@@ -685,6 +688,7 @@
     displayConfig();
     scopeForm.addEventListener('change', event => {
       const kind = event.target.name;
+      if(kind!=='categoryId')materialChanged=true;
       if (kind === 'videos' || kind === 'shorts') {
         const grant = scopeForm.elements['grant-' + kind];
         grant.disabled = !event.target.checked;
@@ -704,19 +708,21 @@
       if (submit.disabled) return;
       const scopes = {}, authorizedNew = {};
       const categoryId = scopeForm.elements.categoryId.value;
+      const keepMaterial=automatic&&!materialChanged;
       for (const [kind] of kinds) {
-        scopes[kind] = scopeForm.elements[kind].checked;
-        authorizedNew[kind] = scopes[kind] && scopeForm.elements['grant-' + kind].checked;
+        scopes[kind] = keepMaterial ? config.scopes[kind] === true : scopeForm.elements[kind].checked;
+        authorizedNew[kind] = keepMaterial ? config.authorizedNew[kind] === true : scopes[kind] && scopeForm.elements['grant-' + kind].checked;
       }
       setFormError('#youtube-config-error', '');
       const note = $('#youtube-config-note'); note.textContent = '';
       const history = {};
-      for (const [key, purpose] of grantFields) {
+      for (const [key, purpose] of keepMaterial?[]:grantFields) {
         const grant = Object.fromEntries(kinds.map(([kind]) => [kind, scopes[kind] && scopeForm.elements[key + '-' + kind].checked]));
         const evidence = scopeForm.elements[key + '-evidence'];
         grant.evidence = grant.videos || grant.shorts ? evidence.value.trim() : '';
         grant.includeFuture = (grant.videos || grant.shorts) && scopeForm.elements[key + '-includeFuture'].checked;
         if ((grant.videos || grant.shorts) && !grant.evidence) {
+          if(automatic)$('#youtube-material-settings').open = true;
           $('#youtube-history-grants').open = true;
           setFormError('#youtube-config-error', '请填写「' + purpose + '」的许可依据。');
           evidence.focus();
@@ -732,9 +738,10 @@
         const saved = await api('SaveYouTubeChannelConfig', { coachId, expectedRevision:config.revision, scopes, authorizedNew, categoryId, ...history });
         if (active()) {
           config = saved.config;
+          materialChanged=false;
           scopeForm.elements.categoryId.value = config.categoryId || '';
           applied = true;
-          for (const [key] of grantFields) {
+          for (const [key] of keepMaterial?[]:grantFields) {
             const confirmed = config[key] || {};
             if (kinds.some(([kind]) => history[key][kind] !== (confirmed[kind] === true)) ||
                 history[key].includeFuture !== (confirmed.includeFuture === true) ||
@@ -742,7 +749,7 @@
               throw new Error('后台返回的许可范围与提交内容不同。页面已显示已保存的设置，请核对。');
             }
           }
-          note.textContent = '跟踪设置已保存';
+          note.textContent = automatic ? '配置已保存，目录自动跟踪无需另外开启' : '跟踪设置已保存';
         }
       } catch (error) {
         if (active()) setFormError('#youtube-config-error', readableError(error));
@@ -753,7 +760,7 @@
         }
       }
     });
-    const states = {awaiting_verification:'待采集机核验', awaiting_rights:'等待授权', authorized:'已授权，待导入', draft_created:'已登记到视频管理'};
+    const states = {awaiting_verification:'来源待核验', awaiting_rights:'待处理许可', authorized:'等待下载 / 上传', draft_created:'已入库，发布见作品'};
     const selectionLabels = {manual:'手选', new:'新增', catalog:'频道目录'};
     function displayTasks(result) {
       const tasks = asArray(result.tasks);
@@ -766,7 +773,8 @@
         const original = catalog && /^[A-Za-z0-9_-]{11}$/.test(task.sourceVideoId) ?
           `<a href="https://www.youtube.com/watch?v=${attr(task.sourceVideoId)}" target="_blank" rel="noopener noreferrer">查看 YouTube 原作</a>` : '';
         return `<div class="task-row"><div><strong>${escape(task.title || task.sourceVideoId)}</strong>
-          <p class="hint">${task.kind === 'shorts' ? 'Shorts' : '普通视频'} · ${escape(sourceLabel || '来源待核对')} · ${escape(label)}</p></div>
+          <p class="hint">${task.kind === 'shorts' ? 'Shorts' : '普通视频'} · ${escape(sourceLabel || '来源待核对')} · ${escape(label)}${task.discoveryOwner==='linux'?' · Linux 目录':''}</p>
+          <p class="small muted">${escape(task.sourceVideoId||'')}${task.updatedAt?' · '+date(task.updatedAt):''}</p></div>
           ${task.state === 'draft_created' && task.resultVideoId ? button('open-video','查看作品',`data-id="${attr(task.resultVideoId)}"`) : original}</div>`;
       });
       const target = $('#youtube-tasks');

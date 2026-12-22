@@ -1,0 +1,19 @@
+{
+  "functions": [
+    {
+      "name": "videoPlaza",
+      "triggers": [
+        {
+          "name": "retryPlazaMentions",
+          "type": "timer",
+          "config": "0 * * * * * *"
+        },
+        {
+          "name": "purgePlazaWatchHistory",
+          "type": "timer",
+          "config": "0 */5 * * * * *"
+        }
+      ]
+    }
+  ]
+}
