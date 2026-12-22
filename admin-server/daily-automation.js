@@ -81,6 +81,18 @@
     }
     if(item.mediaState==='failed')return warn('素材检查失败','素材检查未通过，需查看对应视频任务。');
     if(item.phase==='checking')return neutral('已入库，检查中','等待素材校验及分类结果。');
+    const delivery=item.platform==='youtube'?item.deliveryReceipt:null;
+    if(delivery?.code){
+      const explanations={VOD_CLIENT_MISSING:'点播上传组件不可用',VOD_BROWSER_LAUNCH_FAILED:'上传进程启动失败',
+        VOD_RECOVERY_RECHECK:'等待再次确认腾讯云没有旧文件',VOD_RECOVERY_PENDING:'正在查找可能迟到的点播回执',
+        VOD_RECOVERY_CONFLICT:'点播文件回执不一致',VOD_RECOVERY_UNAVAILABLE:'腾讯云回执查询暂不可用',
+        VOD_RECOVERY_INCOMPLETE:'点播回执查询不完整',LOCAL_MEDIA_UNAVAILABLE:'当前本机成片不可读取',
+        WORKBENCH_UNAVAILABLE:'暂时无法连接工作台'};
+      const explanation=explanations[delivery.code]||(delivery.code.startsWith('VOD_COMMIT_')?'点播最终确认失败':delivery.code.startsWith('VOD_')?'腾讯云上传步骤失败':'采集任务暂未完成');
+      const reason=explanation+'（'+delivery.code+'）'+(delivery.attempts?' · 连续失败 '+delivery.attempts+' 次':'')+
+        (delivery.retryAt?' · '+(delivery.retryAt>Date.now()?'下次重试 '+timeLabel(delivery.retryAt):'等待下一轮采集机重试'):'');
+      return warn(delivery.phase==='committing'?'自动恢复上传回执':'等待自动重试',reason);
+    }
     if(item.phase==='uploading')return item.uploadStalled?warn('上传超时，无入库回执','原任务保留，其他候选可以补位；不代表已上传。'):neutral('等待上传回执','已分配上传任务，尚未收到腾讯云入库回执。');
     if(item.phase==='reserved')return neutral('已领取',item.platform==='youtube'?'等待下载、校验或上传回执。':'抖音任务已领取，等待素材处理结果。');
     if(item.taskState==='awaiting_rights')return automatic?neutral('仅目录收录','来源已登记；暂无适用的素材接入范围，不计入已验素材。'):warn('未进入下载队列','尚未匹配该作品的素材下载范围；仅登记了来源，不是内容待审核。');
