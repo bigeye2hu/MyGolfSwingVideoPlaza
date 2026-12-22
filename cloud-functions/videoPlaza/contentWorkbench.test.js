@@ -52,10 +52,10 @@ async function fixture(options={}) {
     return {db,staff,service,owner,editor,manager,call,worker,rows,seed,proofFor,importDraft,completeMedia,advance:ms=>{time+=ms;},now:()=>time};
 }
 
-async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL='',linuxDiscoveryKey='',automaticCatalogDiscovery=false}={}) {
+async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL='',linuxDiscoveryKey='',automaticCatalogDiscovery=false,uploadRecovery}={}) {
     const channelId='UCaaaaaaaaaaaaaaaaaaaaaa', sourceVideoId='FitDriver01', orgId='test-org';
     let context='', bytes=12345;
-    const f=await fixture({youtubeOrgId:enabled?orgId:'',requireManagedYouTube,linuxDiscoveryKey,automaticCatalogDiscovery,uploadSignature:async options=>{
+    const f=await fixture({youtubeOrgId:enabled?orgId:'',requireManagedYouTube,linuxDiscoveryKey,automaticCatalogDiscovery,uploadRecovery,uploadSignature:async options=>{
         context=options.sourceContext;return {success:true,signature:'test'};
     },mediaInfo:async({fileId})=>({success:true,mediaInfo:{vodURL:'https://1000000001.vod-qcloud.com/'+fileId+'.mp4',
         size:bytes,duration:60,sourceContext:context,coverURL}})});
@@ -73,6 +73,32 @@ async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL
     };
     return {f,call,params,identity,grant,setContext:value=>{context=value;},setBytes:value=>{bytes=value;}};
 }
+
+test('recovery and diagnostic receipts belong only to the selected source and never advance publication',async()=>{
+    let searched;
+    const {f,call,identity,grant,params}=await youtubeFixture({requireManagedYouTube:true,uploadRecovery:async input=>{
+        searched=input;return {status:'found',fileId:'recovered-fixture'};
+    }});
+    await grant();
+    const orgId='test-org',op=(name,p)=>f.call(name,p,f.owner.token);
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:1,startTime:'00:00',expectedRevision:0});
+    await op('RunDailyPlan',{requestId:'fixture-recovery'});
+    const proof={...identity,sha256:params.sha256,bytes:params.bytes,seconds:params.seconds};
+    await assert.rejects(call('RecoverYouTubeUpload',proof),{code:'DAILY_SLOT_REQUIRED'});
+    await call('HeartbeatYouTubeCollector',{orgId,ready:true,scanned:true,available:1});
+    assert.equal((await call('ClaimYouTubeDailySlot',{...identity,orgId})).permitted,true);
+    const signed=await call('GetYouTubeUploadSignature',identity);
+    assert.equal((await call('GetYouTubeDraft',identity)).uploadRecoverySupported,true);
+    assert.equal((await call('RecoverYouTubeUpload',proof)).recovery.fileId,'recovered-fixture');
+    assert.equal(searched.sourceContext,signed.sourceContext);assert.equal(searched.firstRequestedAt,f.now());
+    await assert.rejects(op('RecoverYouTubeUpload',proof),{code:'STAFF_FORBIDDEN'});
+    await assert.rejects(call('ReportYouTubeDelivery',{...identity,orgId:'other',phase:'committing',code:'VOD_COMMIT_TIMEOUT',attempts:1,retryAt:f.now()+60000}),{code:'YOUTUBE_SCOPE_MISMATCH'});
+    await call('ReportYouTubeDelivery',{...identity,orgId,phase:'committing',code:'VOD_COMMIT_TIMEOUT',attempts:1,retryAt:f.now()+60000});
+    const status=await op('GetDailyPlan',{includeItems:true});
+    assert.equal(status.day.items[0].deliveryReceipt.code,'VOD_COMMIT_TIMEOUT');
+    assert.equal(status.day.published.youtube,0);
+    assert.equal((await f.rows('plaza_videos')).length,0);
+});
 
 test('registered authors have both public catalogs followed automatically without expanding material permissions',async()=>{
     const {f,call,identity}=await youtubeFixture({requireManagedYouTube:true,automaticCatalogDiscovery:true,linuxDiscoveryKey:'catalog-fixture'});

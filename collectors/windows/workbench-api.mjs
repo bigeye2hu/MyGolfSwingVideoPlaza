@@ -7,7 +7,8 @@ import {spawnSync} from 'node:child_process'
 export const catalogCapabilities=Object.freeze({supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true,supportsLinuxDiscovery:true})
 const handleOperations=new Set(['ListYouTubeHandleJobs','ResolveYouTubeHandle'])
 const operations = new Set(['GetYouTubeCollectorManifest','ConfirmYouTubeDiscovery',
-  'GetYouTubeDraft','GetYouTubeUploadSignature','CommitYouTubeDraft','HeartbeatYouTubeCollector','ClaimYouTubeDailySlot',
+  'GetYouTubeDraft','GetYouTubeUploadSignature','CommitYouTubeDraft','RecoverYouTubeUpload','ReportYouTubeDelivery',
+  'HeartbeatYouTubeCollector','ClaimYouTubeDailySlot',
   'ListYouTubeAvatarJobs','FillYouTubeAvatar',...handleOperations])
 const authErrors = new Set(['STAFF_SESSION_REQUIRED','STAFF_SESSION_EXPIRED','STAFF_AUTH_REQUIRED'])
 const configFile = 'workbench.json'

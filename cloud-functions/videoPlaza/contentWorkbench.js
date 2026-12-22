@@ -38,7 +38,7 @@ const REVIEW_BLOCKS=new Set(['hidden','rejected','blocked','removed']);
 const manualQuality=review=>['manual','manual_review'].includes(review?.source);
 const qualityValue=review=>{const value=review?.qualityScore;return (typeof value==='number'||typeof value==='string'&&!!value.trim())&&Number.isFinite(Number(value))?Number(value):null;};
 
-function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar,linuxDiscoveryKey='',automaticCatalogDiscovery=false,independentImmediateRun=false } = {}) {
+function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, uploadRecovery, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar,linuxDiscoveryKey='',automaticCatalogDiscovery=false,independentImmediateRun=false } = {}) {
     youtubeOrgId=typeof youtubeOrgId==='string' && youtubeOrgId.length<=160 ? youtubeOrgId.trim() : '';
     const learning=createClassificationLearning(db,{now,audit});
     const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube,linuxDiscovery:!!linuxDiscoveryKey,youtubePublicationTarget:automaticCatalogDiscovery,searchScopes:tx=>youtubeChannels.searchScopes(tx),
@@ -468,8 +468,9 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                     const title=clean(t?.title||t?.checkpoint?.videoInfo?.desc||t?.checkpoint?.videoInfo?.title,500);
                     const {platform,source,phase}=row;
                     const item={platform,source,title,phase,taskState:t?.state||t?.status||'',
-                        videoId:row.videoId||t?.videoId||t?.resultVideoId||'',updatedAt:t?.updatedAt||row.updatedAt||row.reservedAt||null,
+                        videoId:row.videoId||t?.videoId||t?.resultVideoId||'',updatedAt:Math.max(t?.updatedAt||0,t?.deliveryReceipt?.seenAt||0,row.updatedAt||0,row.reservedAt||0)||null,
                         publishedAtDelivery:typeof row.published==='boolean'?row.published:null,
+                        ...(t?.deliveryReceipt?{deliveryReceipt:t.deliveryReceipt}:{}),
                         ...(phase==='uploading'?{uploadRequestedAt:row.uploadRequestedAt||null,uploadStalled:row.uploadStalled===true}:{})};
                     if(platform==='douyin'){
                         item.taskStage=clean(t?.stage,80);
@@ -998,11 +999,11 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
             (params.orgId !== undefined && params.orgId !== youtubeOrgId))
             throw fail('YOUTUBE_SOURCE_INVALID','来源标识或组织不匹配');
         const commit=name==='CommitYouTubeDraft';
+        const recover=name==='RecoverYouTubeUpload';
         const {vodFileId,sha256,bytes,seconds}=params;
-        if (commit && (typeof vodFileId!=='string' || !/^[\w-]{1,160}$/.test(vodFileId) ||
+        if ((commit||recover) && (commit&&(typeof vodFileId!=='string' || !/^[\w-]{1,160}$/.test(vodFileId) || !clean(params.title,500)) ||
             typeof sha256!=='string' || !/^[0-9a-f]{64}$/.test(sha256) ||
-            !Number.isSafeInteger(bytes) || bytes<=0 || !Number.isFinite(seconds) || seconds<=0 ||
-            !clean(params.title,500)))
+            !Number.isSafeInteger(bytes) || bytes<=0 || !Number.isFinite(seconds) || seconds<=0))
             throw fail('YOUTUBE_INPUT_INVALID','请提供已校验的来源成片和标题');
         const draftId='content_'+hash(JSON.stringify([youtubeOrgId,'youtube',sourceVideoId])).slice(0,32);
         async function check(tx) {
@@ -1026,7 +1027,8 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
         const read=await authorizedTransaction(actor,'youtube.import',check);
         const context='huibei-youtube-'+hash(JSON.stringify([youtubeOrgId,channelId,sourceVideoId]));
         const summary={orgId:youtubeOrgId,authorized:true,channelId,sourceVideoId,coachId:read.grant.coachId,
-            categoryId:read.grant.categoryId,kind:read.grant.kind,sourceContext:context};
+            categoryId:read.grant.categoryId,kind:read.grant.kind,sourceContext:context,
+            ...(typeof uploadRecovery==='function'?{uploadRecoverySupported:true}:{})};
         const present=(video,duplicate)=>({success:true,...summary,video:video ? {
             videoId:video.videoId,orgId:youtubeOrgId,coachId:video.coachId,categoryId:video.categoryId,
             sourcePlatform:'youtube',sourceVideoId,channelId,workflowStatus:workflow(video),isAuthorized:video.isAuthorized,
@@ -1036,6 +1038,26 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
             mediaVerification:verificationView(video)
         } : null,duplicate});
         if (read.video || name==='GetYouTubeDraft') return present(read.video,!!read.video);
+        if (recover) {
+            if(typeof uploadRecovery!=='function')throw fail('VOD_RECOVERY_UNAVAILABLE','点播回执恢复尚未启用');
+            const receipt=await authorizedTransaction(actor,'youtube.import',async tx=>{
+                await check(tx);
+                return daily.uploadReceipt(tx,sourceVideoId);
+            });
+            if(!receipt)throw fail('DAILY_SLOT_REQUIRED','此作品尚未取得上传名额');
+            const recovery=await uploadRecovery({sourceContext:context,bytes,seconds,
+                firstRequestedAt:receipt.firstRequestedAt,lastRequestedAt:receipt.lastRequestedAt});
+            // Do not expose a file from a revoked grant or allow a retry based
+            // on a search that raced with a fresh upload permit.
+            return authorizedTransaction(actor,'youtube.import',async tx=>{
+                const checked=await check(tx);
+                if(checked.video)return present(checked.video,true);
+                const latest=await daily.uploadReceipt(tx,sourceVideoId);
+                if(!latest||latest.lastRequestedAt!==receipt.lastRequestedAt)
+                    return {success:true,...summary,recovery:{status:'pending'}};
+                return {success:true,...summary,recovery};
+            });
+        }
         if (name==='GetYouTubeUploadSignature') {
             await authorizedTransaction(actor,'youtube.import',async tx=>{
                 await check(tx);
@@ -1471,6 +1493,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
             GetDailyPlan:'ingestion.manage',SaveDailyPlan:'ingestion.manage',RunDailyPlan:'ingestion.manage',
             ClaimYouTubeDailySlot:'youtube.import',HeartbeatYouTubeCollector:'youtube.import',
             GetYouTubeUploadSignature:'youtube.import',GetYouTubeDraft:'youtube.import',CommitYouTubeDraft:'youtube.import',
+            RecoverYouTubeUpload:'youtube.import',ReportYouTubeDelivery:'youtube.import',
             ListClassificationFeedback:'content.read',ConfirmClassification:'content.edit',ApproveClassificationExample:'classification.examples.approve',RevokeClassificationExample:'classification.examples.approve',WithdrawClassificationExample:'classification.examples.approve',GetClassificationMetrics:'content.read',CreateClassificationEvaluation:'classification.examples.approve',GetClassificationEvaluation:'content.read',
             PublishVideo:'content.publish',PublishReadyImport:'content.publish',OfflineVideo:'content.publish',RestoreVideo:'content.publish',RejectVideo:'content.review',
             ListTasks:'content.read',CreateImport:'content.edit',RetryTask:'content.edit',
@@ -1506,7 +1529,14 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                 return {success:true,orgId:youtubeOrgId,...result,reason:result.permitted?'':'QUOTA_UNAVAILABLE'};
             });
         }
-        case 'GetYouTubeUploadSignature':case 'CommitYouTubeDraft':case 'GetYouTubeDraft':return youtubeDraft(name,params,actor);
+        case 'GetYouTubeUploadSignature':case 'CommitYouTubeDraft':case 'GetYouTubeDraft':case 'RecoverYouTubeUpload':return youtubeDraft(name,params,actor);
+        case 'ReportYouTubeDelivery': {
+            if(!youtubeOrgId||params.orgId!==youtubeOrgId)throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
+            return authorizedTransaction(actor,'youtube.import',async tx=>{
+                await youtubeChannels.reportDelivery(tx,params);
+                return {success:true,orgId:youtubeOrgId};
+            });
+        }
         case 'ListQuestions':return questions.listQuestions(params);
         case 'QuestionDetail':case 'GetQuestionVideos':return questions.getQuestionVideos(params,actor);
         case 'SaveQuestion':return questions.saveQuestion(params,actor);

@@ -327,6 +327,16 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if (!resultVideoId || (view.resultVideoId && view.resultVideoId!==resultVideoId)) throw fail('MEDIA_IDENTITY_CONFLICT','作品已绑定其他草稿');
         if (view.state!=='draft_created') await taskRef(tx,sourceVideoId).update({state:'draft_created',resultVideoId,categoryId:view.categoryId,updatedAt:now()});
     }
+    async function reportDelivery(tx,params) {
+        const {channelId,sourceVideoId,phase,code,attempts,retryAt}=params;
+        if(!['ready','uploading','committing','vod_received','awaiting_cloud_check','cloud_check_failed','verified'].includes(phase)||
+            (code!==undefined && (typeof code!=='string'||!/^([A-Z][A-Z0-9_]{1,63})?$/.test(code)))||
+            !Number.isSafeInteger(attempts)||attempts<0||attempts>100000||
+            !Number.isSafeInteger(retryAt)||retryAt<0||retryAt>now()+86400000)
+            throw fail('YOUTUBE_DELIVERY_REPORT_INVALID','无效的采集机交付回执');
+        await authorizedVideo(tx,{channelId,sourceVideoId});
+        await taskRef(tx,sourceVideoId).update({deliveryReceipt:{phase,code:code||'',attempts,retryAt,seenAt:now()}});
+    }
     async function workerChannels(tx) {
         const configs=[],issues=[];
         let after='';
@@ -387,7 +397,8 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
                 const config=byChannel.get(row.channelId);
                 const state=config&&row.coachId===config.coachId?taskView(row,config).state:'binding_unavailable';
                 result.push({source:row.sourceVideoId,title:row.title,state,selection:row.selection,
-                    videoId:row.resultVideoId||'',updatedAt:row.updatedAt||row.createdAt});
+                    videoId:row.resultVideoId||'',updatedAt:row.updatedAt||row.createdAt,
+                    ...(row.deliveryReceipt?{deliveryReceipt:row.deliveryReceipt}:{})});
             }
         }
         return result;
@@ -581,6 +592,6 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if(params.selection!=='catalog')throw fail('YOUTUBE_INPUT_INVALID','目录服务只能登记批次候选');
         return register(tx,params,{accountId:'linux_catalog'},false,true);
     }
-    return {handle,linuxAction,authorizedVideo,canAutoPublishCatalog,markDraft,usableCategory,searchScopes,revokedSources,runTasks};
+    return {handle,linuxAction,authorizedVideo,canAutoPublishCatalog,markDraft,reportDelivery,usableCategory,searchScopes,revokedSources,runTasks};
 }
 module.exports={createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS};

@@ -67,3 +67,14 @@ test('replacement attempts are bounded and failed checks count toward the attemp
     const status=await f.status();
     assert.equal(status.shortfall,1);assert.match(status.reason,/尝试上限/);
 });
+
+test('existing upload keeps its oldest and latest permit times for recovery without granting another slot',async()=>{
+    const f=await fixture(1);
+    await f.reserve('one');await f.permit('one');
+    const first=await f.tx(t=>f.plan.uploadReceipt(t,'one'));
+    f.advance(120000);await f.ping();await f.permit('one');
+    const second=await f.tx(t=>f.plan.uploadReceipt(t,'one'));
+    assert.equal(first.firstRequestedAt,second.firstRequestedAt);
+    assert.equal(second.lastRequestedAt,first.lastRequestedAt+120000);
+    assert.equal(await f.permit('one',true),f.runId);
+});

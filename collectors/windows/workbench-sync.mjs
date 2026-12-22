@@ -128,15 +128,26 @@ async function dispatch([cmd='status',...args]) {
   candidates.sort((a,b)=>(previous.get(a.sourceVideoId)?.updated||0)-(previous.get(b.sourceVideoId)?.updated||0))
   const report={configured:true,orgId:config.orgId,waiting:candidates.length,errors:snapshot.errors||[]}
   if(handles?.resolved||handles?.error)report.handles=handles
-  if (candidates.length) {
-    const task=takeDeliveryTurn(home,config,candidates)
+  const due=candidates.filter(t=>!previous.get(t.sourceVideoId)?.nextAttemptAt || previous.get(t.sourceVideoId).nextAttemptAt<=Date.now())
+  if (due.length) {
+    const task=takeDeliveryTurn(home,config,due)
     const stopRenewal=renewDuringUpload(call,config.orgId,capacity)
     try {const media=local('handoff',task.sourceVideoId)
       report.delivery=await deliverOne({home,config,task,media,call,upload:uploadVod,
         aiClassificationEnabled:snapshot.aiClassificationEnabled,isPaused:()=>local('status').paused})
       report.delivery.sourceVideoId=task.sourceVideoId
     } catch(error){report.errors.push({stage:'delivery',sourceVideoId:task.sourceVideoId,error:error.message})}
-    finally {stopRenewal()}
+    finally {
+      stopRenewal()
+      if(config.environment==='production'){
+        try{
+          const row=deliveryStatus(home,config).find(r=>r.source===task.sourceVideoId)
+          await call('ReportYouTubeDelivery',{orgId:config.orgId,channelId:task.channelId,sourceVideoId:task.sourceVideoId,
+            phase:row?.phase||'ready',code:row?row.problemCode||'':'LOCAL_MEDIA_UNAVAILABLE',
+            attempts:row?.failureCount||0,retryAt:row?row.nextAttemptAt||0:Date.now()+5*60000})
+        }catch(e){report.errors.push({stage:'delivery_report',sourceVideoId:task.sourceVideoId,error:e.code||'DELIVERY_REPORT_UNAVAILABLE'})}
+      }
+    }
   }
   if (config.environment==='production' && snapshot.catalogDemand?.remaining) {
     try {

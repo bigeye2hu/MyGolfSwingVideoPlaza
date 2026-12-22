@@ -108,6 +108,80 @@ test('SDK failures before finalization may retry, after finalization they wait f
   assert.equal(f.state.uploads,0)
 })
 
+test('automatic VOD recovery reuses a lost finalization receipt after restart',async t=>{
+  const f=setup(t)
+  f.config.environment='production'
+  f.grant.uploadRecoverySupported=true
+  let time=Date.parse('2026-12-22T09:00:00Z'),lookups=0
+  const opts={...f,now:()=>time,call:async(name,body)=>{
+    if(name==='RecoverYouTubeUpload'){
+      lookups++;assert.equal(body.sha256,f.media.sha256)
+      return {...f.grant,recovery:{status:'found',fileId:'recovered-vod'}}
+    }
+    return f.call(name,body)
+  }}
+  await assert.rejects(deliverOne({...opts,upload:async({beforeCommit})=>{
+    beforeCommit();throw Object.assign(Error('response lost'),{code:'VOD_COMMIT_TIMEOUT'})
+  }}),{code:'VOD_COMMIT_TIMEOUT'})
+  assert.equal(deliveryStatus(f.home,f.config)[0].problemCode,'VOD_COMMIT_TIMEOUT')
+  assert.equal((await deliverOne(opts)).phase,'retry_wait')
+  time+=5*60000
+  assert.equal((await deliverOne(opts)).phase,'awaiting_cloud_check')
+  assert.equal(f.state.video.vodFileId,'recovered-vod')
+  assert.deepEqual([lookups,f.state.uploads,f.state.commits],[1,0,1])
+})
+
+test('an uncertain commit resumes only after two independent absent receipts and retries a transient outage with backoff',async t=>{
+  const f=setup(t)
+  f.config.environment='production'
+  f.grant.uploadRecoverySupported=true
+  let time=Date.parse('2026-12-22T09:00:00Z'),lookups=0
+  let recovery={status:'pending'}
+  const opts={...f,now:()=>time,call:async(name,body)=>{
+    if(name==='RecoverYouTubeUpload'){lookups++;return {...f.grant,recovery}}
+    return f.call(name,body)
+  }}
+  await assert.rejects(deliverOne({...opts,upload:async({beforeCommit})=>{beforeCommit();throw Error('unknown')}}))
+  time+=5*60000
+  assert.equal((await deliverOne(opts)).phase,'committing')
+  time+=5*60000;recovery={status:'absent'}
+  assert.equal((await deliverOne(opts)).phase,'committing')
+  assert.equal((await deliverOne(opts)).phase,'retry_wait')
+  time+=5*60000
+  assert.equal((await deliverOne(opts)).phase,'awaiting_cloud_check')
+  assert.deepEqual([lookups,f.state.uploads],[3,1])
+})
+
+test('pre-commit failures persist an increasing retry delay, then resume the source after reconnect',async t=>{
+  const f=setup(t)
+  f.config.environment='production'
+  let time=Date.parse('2026-12-22T09:00:00Z')
+  const opts={...f,now:()=>time,upload:async()=>{throw Object.assign(Error('unavailable'),{code:'VOD_TRANSFER_ERROR'})}}
+  await assert.rejects(deliverOne(opts),{code:'VOD_TRANSFER_ERROR'})
+  assert.equal(deliveryStatus(f.home,f.config)[0].nextAttemptAt,time+5*60000)
+  assert.equal((await deliverOne(opts)).phase,'retry_wait')
+  time+=5*60000
+  await assert.rejects(deliverOne(opts),{code:'VOD_TRANSFER_ERROR'})
+  assert.equal(deliveryStatus(f.home,f.config)[0].nextAttemptAt,time+10*60000)
+  time+=10*60000
+  assert.equal((await deliverOne({...f,now:()=>time})).phase,'awaiting_cloud_check')
+  const row=deliveryStatus(f.home,f.config)[0]
+  assert.equal(row.failureCount,0);assert.equal(row.nextAttemptAt,0);assert.equal(f.state.uploads,1)
+})
+
+test('an uploader launch failure tries a separate Chrome profile on its next scheduled attempt',async t=>{
+  const f=setup(t);f.config.environment='production'
+  let time=Date.parse('2026-12-22T09:00:00Z')
+  await assert.rejects(deliverOne({...f,now:()=>time,upload:async payload=>{
+    assert.equal(payload.browserChannel,'msedge')
+    throw Object.assign(Error('browser error'),{code:'VOD_BROWSER_LAUNCH_FAILED'})
+  }}))
+  time+=5*60000
+  assert.equal((await deliverOne({...f,now:()=>time,upload:async payload=>{
+    assert.equal(payload.browserChannel,'chrome');return f.upload(payload)
+  }})).phase,'awaiting_cloud_check')
+})
+
 test('a competing scan, a mismatched org or cloud receipt, and a modified local file cannot start a second transfer',async t=>{
   const f=setup(t)
   const transfer=async(payload)=>{

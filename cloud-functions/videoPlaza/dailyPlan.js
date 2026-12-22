@@ -490,6 +490,14 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         }
         return grant(false,day.date);
     }
+    async function uploadReceipt(tx,id) {
+        const receipt=await read(tx,'daily_upload_'+slotKey('youtube',id));
+        if(!receipt||receipt.source!==id)return null;
+        const run=await read(tx,isManualRun(receipt.date)?receipt.date:dailyId(receipt.date));
+        const slot=run?.slots?.[slotKey('youtube',id)];
+        const firstRequestedAt=receipt.firstRequestedAt||slot?.uploadRequestedAt||slot?.reservedAt;
+        return {...receipt,firstRequestedAt,lastRequestedAt:receipt.lastRequestedAt||firstRequestedAt};
+    }
     async function uploadPermit(tx,id,commit) {
         const settings=await read(tx,'daily_settings');
         if(!settings){
@@ -497,7 +505,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             return null;
         }
         const lock='daily_upload_'+slotKey('youtube',id);
-        const receipt=await read(tx,lock);
+        const receipt=await uploadReceipt(tx,id);
         // A receipt authorizes late commit only. Renewing a signature always
         // requires a reservation on a currently active run.
         if(commit && receipt)return receipt.date;
@@ -514,7 +522,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             ? await changeManual(tx,manual.runId,mark) : await change(tx,{mutate:mark});
         if(!result)throw failure('DAILY_SLOT_REQUIRED','此作品尚未取得上传名额');
         const runId=day.runId||day.date;
-        await put(tx,lock,{date:runId,source:id});
+        await put(tx,lock,{date:runId,source:id,firstRequestedAt:receipt?.firstRequestedAt||now(),lastRequestedAt:now()});
         return runId;
     }
     async function discoveryReport(tx,params){
@@ -581,6 +589,6 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 await put(tx,id,{...day,notice:outcome,deliveryHash:'',retryAt:now()+900000});
         });
     }
-    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reserve,uploadPermit,progress,notify,read,view,discoveryReport,allowsDouyin};
+    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reserve,uploadPermit,uploadReceipt,progress,notify,read,view,discoveryReport,allowsDouyin};
 }
 module.exports={createDailyPlan,dateAt,clockAt,closeAt,view,balance,isManualRun};

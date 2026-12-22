@@ -172,6 +172,7 @@ const contentWorkbench = require('./contentWorkbench').createContentWorkbench(db
     workerKey: process.env.CONTENT_WORKBENCH_WORKER_KEY || ADMIN_KEY,
     uploadSignature: getVodUploadSignature,
     mediaInfo: ({fileId})=>getVodMediaInfo({fileId,preferOriginal:true}),
+    uploadRecovery: require('./youtubeUploadRecovery').createUploadRecovery(vodRequest,{subAppId:process.env.VOD_SUB_APP_ID}),
     sendShortfall: sendDailyShortfall,
     uploadAvatar: require('./youtubeAvatar').createAvatarUploader(app,databaseEnv),
 });
@@ -2588,7 +2589,7 @@ async function getVodMediaInfo({ fileId, preferOriginal = false }) {
 // VOD API 请求工具函数
 // ============================================================
 
-async function vodRequest(action, params) {
+async function vodRequest(action, params, timeoutMs) {
     const version = '2018-07-17';
     const service = 'vod';
     const host = 'vod.tencentcloudapi.com';
@@ -2602,6 +2603,8 @@ async function vodRequest(action, params) {
         if (params.MediaName) apiParams.MediaName = params.MediaName;
     } else if (action === 'DescribeMediaInfos') {
         apiParams.FileIds = params.FileIds || [];
+        if(params.SubAppId!==undefined)apiParams.SubAppId=params.SubAppId;
+        if(params.Filters!==undefined)apiParams.Filters=params.Filters;
     } else {
         Object.assign(apiParams, params);
     }
@@ -2647,10 +2650,10 @@ async function vodRequest(action, params) {
                 try {
                     const result = JSON.parse(data);
                     // 返回 Response 里面的内容
-                    if (result.Response) {
+                    if (result.Response?.Error) {
+                        resolve({ success: false, error: result.Response.Error.Message, Error:result.Response.Error });
+                    } else if (result.Response) {
                         resolve({ success: true, ...result.Response });
-                    } else if (result.Response && result.Response.Error) {
-                        resolve({ success: false, error: result.Response.Error.Message });
                     } else {
                         resolve({ success: true, ...result });
                     }
@@ -2663,6 +2666,7 @@ async function vodRequest(action, params) {
         req.on('error', (e) => {
             resolve({ success: false, error: 'VOD API 请求失败：' + e.message });
         });
+        if(timeoutMs)req.setTimeout(timeoutMs,()=>req.destroy(new Error('VOD request timeout')));
         
         req.write(payload);
         req.end();

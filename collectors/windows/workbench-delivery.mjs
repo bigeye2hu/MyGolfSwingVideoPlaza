@@ -6,6 +6,7 @@ import {fetchClassificationMetadata} from './youtube-classification-metadata.mjs
 
 const filename = 'workbench-deliveries.sqlite'
 const leaseMs = 3 * 60 * 1000
+const recoveryInterval = 5 * 60 * 1000
 const knownPhases = ['ready','uploading','committing','vod_received','awaiting_cloud_check','cloud_check_failed','verified']
 const keyOf = (config,task) => [config.origin,config.orgId,task.channelId,task.sourceVideoId]
 
@@ -26,6 +27,14 @@ export function deliveryDb(home) {
       db.exec('ALTER TABLE deliveries ADD COLUMN classificationMetadata TEXT')
     if (!columns.includes('workflowStatus'))
       db.exec('ALTER TABLE deliveries ADD COLUMN workflowStatus TEXT')
+    if (!columns.includes('failureCount'))
+      db.exec('ALTER TABLE deliveries ADD COLUMN failureCount INTEGER NOT NULL DEFAULT 0')
+    if (!columns.includes('nextAttemptAt'))
+      db.exec('ALTER TABLE deliveries ADD COLUMN nextAttemptAt INTEGER NOT NULL DEFAULT 0')
+    if (!columns.includes('firstAbsentAt'))
+      db.exec('ALTER TABLE deliveries ADD COLUMN firstAbsentAt INTEGER NOT NULL DEFAULT 0')
+    if (!columns.includes('problemCode'))
+      db.exec('ALTER TABLE deliveries ADD COLUMN problemCode TEXT')
     db.exec('COMMIT')
   } catch (error) { db.close();throw error }
   return db
@@ -35,9 +44,9 @@ export function deliveryStatus(home,config) {
   if (!config || !fs.existsSync(path.join(home,filename))) return []
   const db = new DatabaseSync(path.join(home,filename),{readOnly:true})
   try {
-    const hasWorkflowStatus=db.prepare('PRAGMA table_info(deliveries)').all().some(column=>column.name==='workflowStatus')
-    const workflowStatus=hasWorkflowStatus?'workflowStatus':'NULL AS workflowStatus'
-    return db.prepare(`SELECT source,channel,phase,vod,draft,updated,problem,${workflowStatus} FROM deliveries WHERE origin=? AND org=? ORDER BY updated`)
+    const columns=db.prepare('PRAGMA table_info(deliveries)').all().map(column=>column.name)
+    const extra=['workflowStatus','failureCount','nextAttemptAt','problemCode'].map(name=>columns.includes(name)?name:'NULL AS '+name).join(',')
+    return db.prepare(`SELECT source,channel,phase,vod,draft,updated,problem,${extra} FROM deliveries WHERE origin=? AND org=? ORDER BY updated`)
       .all(config.origin,config.orgId)
   } finally { db.close() }
 }
@@ -86,7 +95,8 @@ export function reconcileFileId(home,config,id,fileId) {
   if (!/^[\w-]{11}$/.test(id) || !/^[\w-]{1,160}$/.test(fileId)) throw Error('请提供作品 ID 和点播完成回执上的文件 ID')
   const db=deliveryDb(home)
   try {
-    const result=db.prepare(`UPDATE deliveries SET vod=?,phase='vod_received',operatorVod=1,problem=NULL,updated=?
+    const result=db.prepare(`UPDATE deliveries SET vod=?,phase='vod_received',operatorVod=1,problem=NULL,problemCode=NULL,
+      failureCount=0,nextAttemptAt=0,firstAbsentAt=0,updated=?
       WHERE origin=? AND org=? AND source=? AND draft IS NULL AND (owner IS NULL OR leaseEnd<?)
       AND ((phase='committing' AND vod IS NULL) OR (phase='vod_received' AND operatorVod=1))`)
       .run(fileId,Date.now(),config.origin,config.orgId,id,Date.now())
@@ -125,7 +135,7 @@ async function checkLocalFile(media) {
 }
 
 export async function deliverOne({home,config,task,media,call,upload,now=Date.now,isPaused=()=>false,
-    aiClassificationEnabled=false,fetchMetadata=fetchClassificationMetadata}) {
+    aiClassificationEnabled=false,fetchMetadata=fetchClassificationMetadata,retryEnabled=config.environment==='production'}) {
   if (!['authorized','draft_created'].includes(task.state) || media.sourcePlatform!=='youtube' ||
       media.channelId!==task.channelId || media.kind!==task.kind || media.videoId!==task.sourceVideoId ||
       !/^[a-f0-9]{64}$/.test(media.sha256)) throw Error('本地成片和任务归属不匹配')
@@ -139,6 +149,7 @@ export async function deliverOne({home,config,task,media,call,upload,now=Date.no
     if (row.sha!==media.sha256) throw Error('同一来源的本地文件发生变化，需要核对')
     if (row.phase==='verified') return {phase:'verified',draft:row.draft,workflowStatus:row.workflowStatus}
     if (isPaused()) return {phase:'paused'}
+    if (retryEnabled && row.nextAttemptAt>now()) return {phase:'retry_wait',retryAt:row.nextAttemptAt}
     const claimed=db.prepare('UPDATE deliveries SET owner=?,leaseEnd=? WHERE '+where+' AND (owner IS NULL OR leaseEnd<?)')
       .run(owner,now()+leaseMs,...k,now())
     if (!claimed.changes) return {phase:'busy'}
@@ -148,6 +159,13 @@ export async function deliverOne({home,config,task,media,call,upload,now=Date.no
         updated=?,problem=?,workflowStatus=COALESCE(?,workflowStatus) WHERE `+where+' AND owner=?')
         .run(phase,vod,draft,now(),problem,workflowStatus,...k,owner)
       if (changed.changes!==1) throw Error('该次上传已由另一轮任务接手')
+      if(['vod_received','awaiting_cloud_check','verified'].includes(phase))
+        db.prepare('UPDATE deliveries SET failureCount=0,nextAttemptAt=0,firstAbsentAt=0,problemCode=NULL WHERE '+where+' AND owner=?').run(...k,owner)
+    }
+    const recoveryWait=(code,firstAbsentAt=0)=>{
+      db.prepare('UPDATE deliveries SET problem=?,problemCode=?,updated=?,nextAttemptAt=?,firstAbsentAt=? WHERE '+where+' AND owner=?')
+        .run(code,code,now(),now()+recoveryInterval,firstAbsentAt,...k,owner)
+      return {phase:'committing',retryAt:now()+recoveryInterval}
     }
     heartbeat=setInterval(()=>{
       try { db.prepare('UPDATE deliveries SET leaseEnd=? WHERE '+where+' AND owner=?').run(now()+leaseMs,...k,owner) } catch {}
@@ -165,8 +183,28 @@ export async function deliverOne({home,config,task,media,call,upload,now=Date.no
     row=get()
     if (task.state==='draft_created' || row.draft) throw Error('已登记的草稿在服务器上缺失，请核对')
     if (row.phase==='committing' && !row.vod) {
-      save('committing',null,null,'点播最终回执缺失，请核对文件 ID')
-      return {phase:'committing'}
+      if(!current.uploadRecoverySupported){
+        save('committing',null,null,'点播最终回执缺失，请核对文件 ID')
+        return {phase:'committing'}
+      }
+      await checkLocalFile(media)
+      const result=await call('RecoverYouTubeUpload',{...identity,sha256:media.sha256,bytes:media.bytes,seconds:media.seconds})
+      assertGrant(result,config,task)
+      if(result.video)return accept(result)
+      const recovery=result.recovery
+      if(recovery?.status==='found'&&typeof recovery.fileId==='string'&&/^[\w-]{1,160}$/.test(recovery.fileId)){
+        save('vod_received',recovery.fileId)
+      } else if(recovery?.status==='absent'){
+        // Two independent complete VOD searches, separated by a poll, protect
+        // against a delayed commit or a temporarily incomplete media index.
+        if(!row.firstAbsentAt||now()-row.firstAbsentAt<recoveryInterval)
+          return recoveryWait('VOD_RECOVERY_RECHECK',row.firstAbsentAt||now())
+        save('ready')
+        db.prepare('UPDATE deliveries SET firstAbsentAt=0,nextAttemptAt=0,problemCode=NULL WHERE '+where+' AND owner=?').run(...k,owner)
+      }else{
+        return recoveryWait(recovery?.status==='conflict'?'VOD_RECOVERY_CONFLICT':'VOD_RECOVERY_PENDING')
+      }
+      row=get()
     }
     if (current.categoryId!==task.categoryId) throw Error('频道分类设置已变更，请重新同步')
     if (!aiClassificationEnabled && !current.categoryId) throw Error('请先在教练页选择有效二级分类')
@@ -178,8 +216,9 @@ export async function deliverOne({home,config,task,media,call,upload,now=Date.no
       if (signed.video) return accept(signed)
       if (!signed.signature || !current.sourceContext || signed.sourceContext!==current.sourceContext)
         throw Error('签名缺少已核对的来源标记')
+      const browserChannel=/^VOD_(BROWSER_LAUNCH|SETUP)/.test(row.problemCode||'')&&row.failureCount%2===1?'chrome':'msedge'
       save('uploading')
-      await upload({config,home,media,signature:signed.signature,
+      await upload({config,home,media,signature:signed.signature,browserChannel,
         beforeCommit:()=>save('committing'),
         onReceipt:vod=>{if(typeof vod!=='string'||!/^[\w-]{1,160}$/.test(vod))throw Error('点播回执无效');save('vod_received',vod)}})
       row=get()
@@ -201,11 +240,18 @@ export async function deliverOne({home,config,task,media,call,upload,now=Date.no
     // Keep response bodies, signed URLs and vendor diagnostics out of durable logs.
     const code=typeof error.code==='string' && /^[A-Z][A-Z_0-9]{1,64}$/.test(error.code)?error.code:'DELIVERY_RETRY'
     const safeMessage=/^[\u3400-\u9fff ，。、]+$/.test(error.message||'')?error.message:code
-    db.prepare('UPDATE deliveries SET updated=?,problem=? WHERE '+where+' AND owner=?').run(now(),safeMessage,...k,owner)
+    const count=Math.min(100000,(getSafeFailureCount(db,where,k)||0)+1)
+    const nextAttemptAt=retryEnabled?now()+Math.min(60*60000,recoveryInterval*2**Math.min(4,count-1)):0
+    db.prepare('UPDATE deliveries SET updated=?,problem=?,problemCode=?,failureCount=?,nextAttemptAt=?,firstAbsentAt=0 WHERE '+where+' AND owner=?')
+      .run(now(),safeMessage,code,count,nextAttemptAt,...k,owner)
     throw Object.assign(new Error(safeMessage),{code})
   } finally {
     clearInterval(heartbeat)
     try {db.prepare('UPDATE deliveries SET owner=NULL,leaseEnd=NULL WHERE '+where+' AND owner=?').run(...k,owner)}
     finally {db.close()}
   }
+}
+
+function getSafeFailureCount(db,where,key) {
+  return db.prepare('SELECT failureCount FROM deliveries WHERE '+where).get(...key)?.failureCount
 }
