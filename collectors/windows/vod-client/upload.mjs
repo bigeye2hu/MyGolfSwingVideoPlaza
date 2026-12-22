@@ -73,7 +73,7 @@ export async function uploadVod({config,home,media,signature,beforeCommit,onRece
         const code=String(error?.code??error?.response?.data?.code??'ERROR').toUpperCase()
         return {error:/^[A-Z0-9_]{1,24}$/.test(code)?code:'ERROR'}
       } finally { clearInterval(timer) }
-    },{signature,title:media.title})
+    },{signature,title:media.videoId})
     if(result?.error)throw failure('VOD_'+(commitObserved?'COMMIT':stage)+'_'+result.error,'腾讯云点播上传步骤失败')
     if (!commitObserved) {
       beforeCommit()
