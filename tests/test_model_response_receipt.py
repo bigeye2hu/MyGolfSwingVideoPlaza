@@ -57,6 +57,25 @@ class ModelResponseReceiptTests(unittest.TestCase):
                 self.assertEqual(receipt, {"httpStatus": status})
         failed.json.assert_not_called()
 
+    def test_youtube_parser_accepts_a_real_leaf_in_json_without_needing_a_parent_response(self):
+        taxonomy = {"parentCategories": [{"id": "club_type", "name": "球杆类型"},
+                                         {"id": "common_issues", "name": "常见问题"},
+                                         {"id": "pending_category", "name": "待分类"}],
+                    "categories": [{"id": "Putting", "name": "推杆", "parentId": "club_type"},
+                                   {"id": "xiachangshijian", "name": "下场实践", "parentId": "common_issues"},
+                                   {"id": "pending_subcategory", "name": "待分类", "parentId": "pending_category"}]}
+        for raw, expected in [('{"id":"Putting"}', "Putting"), ('```json\n{"id":"xiachangshijian"}\n```', "xiachangshijian"),
+                              ('"Putting"', "Putting"), ('{"id":"none"}', "pending_subcategory"),
+                              ('{"id":"unknown"}', "pending_subcategory"), ('{"id":"Putting","categoryId":"xiachangshijian"}', "pending_subcategory")]:
+            with self.subTest(raw=raw):
+                self.classifier.call_llm = Mock(return_value=raw)
+                trace = {}
+                actual, _ = self.classifier.match_youtube_category("test", "description", taxonomy, trace=trace)
+                self.assertEqual(actual, expected)
+                self.assertEqual(trace["childRaw"], raw)
+                self.assertEqual(self.classifier.call_llm.call_count, 1)
+                self.assertNotIn("pending_subcategory", self.classifier.call_llm.call_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()

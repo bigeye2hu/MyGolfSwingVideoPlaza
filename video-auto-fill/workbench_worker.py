@@ -226,7 +226,7 @@ class WorkbenchClient:
 
     def claim(self, lease_seconds):
         return self.call("contentWorkbenchClaimTask", leaseSeconds=lease_seconds,
-                         workerCapabilities=["repair_media_v1"])
+                         workerCapabilities=["repair_media_v1", "youtube_classify_retry_v1"])
 
     def resolve_task_media(self, task_id, lease_token, vod_file_id=None, source_id=None, expected_duration=None):
         params = {"taskId": task_id, "leaseToken": lease_token}
@@ -466,7 +466,7 @@ class Pipeline:
         if youtube and not self.llm_enabled:
             raise ImportFailure("LLM_NOT_CONFIGURED", "尚未配置 YouTube 分类服务")
         if self.llm_enabled:
-            from steps.classify import match_category, generate_tags, PROMPT_VERSION
+            from steps.classify import match_category, match_youtube_category, generate_tags, PROMPT_VERSION, YOUTUBE_PROMPT_VERSION
         else:
             PROMPT_VERSION = "classification-disabled"
         identity = "youtube:" + video["sourceVideoId"] if youtube else "douyin:" + str(video["aweme_id"])
@@ -478,7 +478,7 @@ class Pipeline:
         if youtube:
             snapshot.update(videoId=youtube_video_id, description=video.get("videoDescription", "")[:4000],
                             contentSummary=(video.get("contentSummary") or "")[:2000],
-                            promptVersion=PROMPT_VERSION + "-youtube-v1")
+                            promptVersion=YOUTUBE_PROMPT_VERSION)
         examples, trace = [], {}
         if self.llm_enabled and getattr(self, "client", None):
             try:
@@ -495,10 +495,10 @@ class Pipeline:
             if youtube:
                 desc = youtube_classification_text(title, desc, video.get("channelDescription", ""))
                 title = "YouTube 单条视频"
-            category, _ = match_category(title, desc, categories, summary=snapshot["contentSummary"],
-                                         examples=examples, trace=trace)
-            if youtube and (not (trace.get("parentRaw") or "").strip() or
-                            "childRaw" in trace and not (trace["childRaw"] or "").strip()):
+            matcher = match_youtube_category if youtube else match_category
+            category, _ = matcher(title, desc, categories, summary=snapshot["contentSummary"],
+                                  examples=examples, trace=trace)
+            if youtube and not (trace.get("childRaw") or "").strip():
                 raise ImportFailure("CLASSIFICATION_MODEL_UNAVAILABLE", "分类服务暂未返回结果")
             tags = [] if youtube else generate_tags(title, desc)
         snapshot.update(categoryId=category, rawResult=json.dumps(trace, ensure_ascii=False))
@@ -731,6 +731,8 @@ class Worker:
                     self.process_author(task, lease)
                 elif kind in {"verify_media", "repair_media"}:
                     self.process_media_validation(task, lease, config)
+                elif kind == "youtube_classify":
+                    self.process_youtube_classification_retry(task, lease, config)
                 else:
                     raise ImportFailure("UNSUPPORTED_TASK", "这个采集任务类型暂不支持", False)
                 succeeded = True
@@ -897,6 +899,39 @@ class Worker:
                 # A healthy asset is reviewable even if classification or its receipt failed.
                 log.warning("YouTube 分类尚未完成 (%s)", error.code if isinstance(error, ImportFailure) else type(error).__name__)
         lease.update(status="completed", stage="media_verified", checkpoint=checkpoint, **completion)
+
+    def process_youtube_classification_retry(self, task, lease, config):
+        # The server has already checked the source-bound original VOD proof.
+        # Reclassifying the title and description never downloads or uploads it.
+        metadata = task.get("youtubeClassification") or {}
+        asset = task.get("asset") or {}
+        if (not task.get("videoId") or not task.get("vodFileId") or
+                task.get("vodFileId") != asset.get("vodFileId") or
+                task.get("sourceVideoId") != metadata.get("sourceVideoId") or
+                task.get("sourceVideoId") != asset.get("sourceId")):
+            raise ImportFailure("MEDIA_IDENTITY_CONFLICT", "重新分类任务的素材或来源不一致", False)
+        categories = categories_from(config)
+        completion = {}
+        if task.get("needsCover"):
+            lease.update(status="processing", stage="generating_cover")
+            try:
+                self.client.call("contentWorkbenchEnsureYouTubeCover", taskId=task["taskId"], leaseToken=lease.token)
+            except LeaseLost:
+                raise
+            except Exception as error:
+                log.warning("YouTube 封面尚未生成 (%s)", error.code if isinstance(error, ImportFailure) else type(error).__name__)
+        if task.get("needsClassification") is not False:
+            lease.update(status="processing", stage="classifying")
+            self.pipeline.classify(metadata, categories, task_id=task["taskId"], asset=asset,
+                                   youtube_video_id=task["videoId"])
+            completion["youtubePredictionId"] = self.pipeline.last_prediction["predictionId"]
+        if task.get("needsQualityReview"):
+            review = self.pipeline.review(
+                {"title": metadata.get("title", ""), "description": metadata.get("videoDescription", "")},
+                {}, categories)
+            completion["youtubeQualityReview"] = {key: review.get(key) for key in
+                                                  ("qualityScore", "qualityStatus", "source", "reason")}
+        lease.update(status="completed", stage="classified", **completion)
 
     def run_evaluation_once(self):
         claim = self.client.claim_evaluation()

@@ -78,3 +78,23 @@ test('existing upload keeps its oldest and latest permit times for recovery with
     assert.equal(second.lastRequestedAt,first.lastRequestedAt+120000);
     assert.equal(await f.permit('one',true),f.runId);
 });
+
+test('a settled batch renews only its previously signed upload and records late publication without a new daily slot',async()=>{
+    const f=await fixture(1);
+    await f.reserve('one');await f.permit('one');
+    f.advance(13*3600000+60000);await f.ping();
+    await f.tx(t=>f.plan.change(t,{trigger:'schedule'}));
+    assert.equal((await f.status()).state,'settled');
+    assert.equal((await f.reserve('one')).permitted,true);
+    assert.equal((await f.reserve('new')).permitted,false);
+    assert.equal(await f.permit('one'),f.runId);
+    await f.progress('one','checking');
+    await f.progress('one','verified',false);
+    const verified=await f.status();
+    assert.equal(verified.completed.youtube,1);assert.equal(verified.published.youtube,0);
+    await f.progress('one','verified',true);
+    const published=await f.status();
+    assert.equal(published.published.youtube,1);assert.equal(published.shortfall,0);
+    assert.equal(published.settlement.shortfall,1);assert.equal(published.settlement.completed.youtube,0);
+    await assert.rejects(f.permit('one'),{code:'DAILY_SLOT_REQUIRED'});
+});

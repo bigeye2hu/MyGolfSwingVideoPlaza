@@ -52,10 +52,10 @@ async function fixture(options={}) {
     return {db,staff,service,owner,editor,manager,call,worker,rows,seed,proofFor,importDraft,completeMedia,advance:ms=>{time+=ms;},now:()=>time};
 }
 
-async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL='',linuxDiscoveryKey='',automaticCatalogDiscovery=false,uploadRecovery}={}) {
+async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL='',linuxDiscoveryKey='',automaticCatalogDiscovery=false,uploadRecovery,requestYoutubeCover}={}) {
     const channelId='UCaaaaaaaaaaaaaaaaaaaaaa', sourceVideoId='FitDriver01', orgId='test-org';
     let context='', bytes=12345;
-    const f=await fixture({youtubeOrgId:enabled?orgId:'',requireManagedYouTube,linuxDiscoveryKey,automaticCatalogDiscovery,uploadRecovery,uploadSignature:async options=>{
+    const f=await fixture({youtubeOrgId:enabled?orgId:'',requireManagedYouTube,linuxDiscoveryKey,automaticCatalogDiscovery,uploadRecovery,requestYoutubeCover,uploadSignature:async options=>{
         context=options.sourceContext;return {success:true,signature:'test'};
     },mediaInfo:async({fileId})=>({success:true,mediaInfo:{vodURL:'https://1000000001.vod-qcloud.com/'+fileId+'.mp4',
         size:bytes,duration:60,sourceContext:context,coverURL}})});
@@ -71,7 +71,7 @@ async function youtubeFixture({enabled=true,requireManagedYouTube=false,coverURL
         await f.call('SelectYouTubeVideo',{coachId:'coach-one',sourceVideoId,kind:'videos'},f.manager.token);
         await call('ConfirmYouTubeDiscovery',{...identity,kind:'videos',title:params.title,configRevision:config.revision});
     };
-    return {f,call,params,identity,grant,setContext:value=>{context=value;},setBytes:value=>{bytes=value;}};
+    return {f,call,params,identity,grant,setContext:value=>{context=value;},setBytes:value=>{bytes=value;},setCover:value=>{coverURL=value;}};
 }
 
 test('recovery and diagnostic receipts belong only to the selected source and never advance publication',async()=>{
@@ -276,6 +276,99 @@ test('ordered App grants publish only verified, classified, screened media and k
             assert.ok(stored.publicationIssue,scenario);assert.deepEqual(results,[]);
         }
     }
+});
+test('automatic classification retry reuses verified VOD after settlement, preserves quality and honors human edits',async()=>{
+    for(const scenario of ['publish','low quality','human edit']){
+        const {f,call,identity,params}=await youtubeFixture({automaticCatalogDiscovery:true,coverURL:'https://example.invalid/cover.jpg'});
+        const op=(name,p={})=>f.call(name,p,f.owner.token),flags={videos:true,shorts:false},off={videos:false,shorts:false};
+        await op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:0,scopes:flags,authorizedNew:off,categoryId:'',
+            appHistoryGrant:{...flags,evidence:'fixture public grant'}});
+        await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:1,startTime:'09:00',expectedRevision:0});
+        const {execution}=await op('RunDailyPlan',{requestId:'classify-retry-fixture'});
+        const source={...identity,kind:'videos',title:params.title,configRevision:1,sourcePublishedBy:f.now()-86400000,
+            runId:execution.runId,supportsCatalogSampling:true,supportsChannelSequence:true,selection:'catalog',catalogOrder:'channel_sequence'};
+        assert.equal((await call('ConfirmYouTubeDiscovery',source)).task.state,'authorized');
+        await call('HeartbeatYouTubeCollector',{orgId:'test-org',ready:true,scanned:true,available:1});
+        await call('ClaimYouTubeDailySlot',{orgId:'test-org',...identity});
+        await call('GetYouTubeUploadSignature');
+        const draft=await call('CommitYouTubeDraft',{...params,categoryId:''});
+        const first=await f.worker('ClaimTask'),lease={taskId:first.task.taskId,leaseToken:first.leaseToken};
+        const {mediaTarget,asset}=await f.worker('ResolveTaskMedia',lease);
+        const score=scenario==='low quality'?25:88;
+        await f.worker('UpdateTask',{...lease,status:'completed',youtubeQualityReview:{qualityScore:score,qualityStatus:score<40?'hidden':'premium',source:'llm',reason:'fixture'},
+            checkpoint:{mediaIntegrity:f.proofFor(mediaTarget),verifiedAsset:asset}});
+        const [before]=await f.rows('plaza_videos');
+        assert.equal(before.youtubeClassificationStatus,'needs_review');
+        assert.equal(before.mediaIntegrityStatus,'verified');
+        assert.equal((await f.worker('ClaimTask')).task,null,'old workers must not claim new task kinds');
+        if(scenario==='human edit'){
+            await op('SaveVideo',{videoId:draft.video.videoId,expectedRevision:before.revision,video:{categoryId:'slice'}});
+            assert.equal((await f.worker('ClaimTask',{workerCapabilities:['youtube_classify_retry_v1']})).task,null);
+            const [manual]=await f.rows('plaza_videos');
+            assert.equal(manual.youtubeClassificationStatus,'manual');assert.equal(isPublicVideo(manual),false);
+            continue;
+        }
+        f.advance(14*3600000+60000);
+        let retry=await f.worker('ClaimTask',{workerCapabilities:['youtube_classify_retry_v1']});
+        assert.equal(retry.task.kind,'youtube_classify');
+        assert.equal(retry.task.vodFileId,params.vodFileId);
+        const ref={taskId:retry.task.taskId,leaseToken:retry.leaseToken};
+        const waiting=await f.worker('UpdateTask',{...ref,status:'completed'});
+        assert.equal(waiting.task.status,'queued');assert.equal(waiting.task.nextAttemptAt,f.now()+300000);
+        assert.equal((await f.worker('ClaimTask',{workerCapabilities:['youtube_classify_retry_v1']})).task,null);
+        f.advance(300001);
+        retry=await f.worker('ClaimTask',{workerCapabilities:['youtube_classify_retry_v1']});
+        assert.equal(retry.task.taskId,ref.taskId);
+        const {prediction}=await f.worker('RecordClassificationPrediction',{prediction:{taskId:retry.task.taskId,
+            videoId:draft.video.videoId,sourceIdentity:'youtube:'+identity.sourceVideoId,assetIdentity:params.vodFileId,
+            categoryId:'slice',model:'fixture',promptVersion:'classification-v3-youtube-leaves'}});
+        await f.worker('UpdateTask',{taskId:retry.task.taskId,leaseToken:retry.leaseToken,status:'completed',youtubePredictionId:prediction.predictionId,
+            youtubeQualityReview:{qualityScore:99,qualityStatus:'premium',source:'llm'}});
+        const [after]=await f.rows('plaza_videos');
+        assert.equal(after.categoryId,'slice');assert.equal(after.qualityReview.qualityScore,score);
+        assert.deepEqual(after.mediaIntegrity,before.mediaIntegrity);
+        assert.equal(after.vodFileId,params.vodFileId);assert.equal(isPublicVideo(after),scenario==='publish');
+        if(scenario==='low quality')assert.equal(after.publicationIssue,'质量初筛未通过');
+        const freshOwner=await f.staff.issueOwnerSession({ownerSecret:'owner-test-key'});
+        const plan=await f.call('GetDailyPlan',{includeItems:true},freshOwner.token);
+        assert.equal(plan.day.published.youtube,scenario==='publish'?1:0);
+        assert.equal(plan.day.settlement.shortfall,1);
+    }
+});
+test('verified classified YouTube media without a cover waits for automatic VOD cover generation',async()=>{
+    let requests=0;
+    const {f,call,identity,params,setCover}=await youtubeFixture({automaticCatalogDiscovery:true,
+        requestYoutubeCover:async fileId=>{assert.equal(fileId,params.vodFileId);requests++;}});
+    const op=(name,p={})=>f.call(name,p,f.owner.token),flags={videos:true,shorts:false},off={videos:false,shorts:false};
+    await op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:0,scopes:flags,authorizedNew:off,categoryId:'',
+        appHistoryGrant:{...flags,evidence:'fixture public grant'}});
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:1,startTime:'09:00',expectedRevision:0});
+    const {execution}=await op('RunDailyPlan',{requestId:'auto-cover-fixture'});
+    await call('ConfirmYouTubeDiscovery',{...identity,kind:'videos',title:params.title,configRevision:1,sourcePublishedBy:f.now()-86400000,
+        runId:execution.runId,supportsCatalogSampling:true,supportsChannelSequence:true,selection:'catalog',catalogOrder:'channel_sequence'});
+    await call('HeartbeatYouTubeCollector',{orgId:'test-org',ready:true,scanned:true,available:1});
+    await call('ClaimYouTubeDailySlot',{orgId:'test-org',...identity});await call('GetYouTubeUploadSignature');
+    const draft=await call('CommitYouTubeDraft',{...params,categoryId:''});
+    const first=await f.worker('ClaimTask'),lease={taskId:first.task.taskId,leaseToken:first.leaseToken};
+    const {mediaTarget,asset}=await f.worker('ResolveTaskMedia',lease);
+    const {prediction}=await f.worker('RecordClassificationPrediction',{prediction:{taskId:first.task.taskId,videoId:draft.video.videoId,
+        sourceIdentity:'youtube:'+identity.sourceVideoId,assetIdentity:params.vodFileId,categoryId:'slice',model:'fixture'}});
+    await f.worker('UpdateTask',{...lease,status:'completed',youtubePredictionId:prediction.predictionId,
+        youtubeQualityReview:{qualityScore:88,qualityStatus:'premium',source:'llm',reason:'fixture'},checkpoint:{mediaIntegrity:f.proofFor(mediaTarget),verifiedAsset:asset}});
+    let retry=await f.worker('ClaimTask',{workerCapabilities:['youtube_classify_retry_v1']});
+    assert.equal(retry.task.needsClassification,false);assert.equal(retry.task.needsCover,true);
+    const ref={taskId:retry.task.taskId,leaseToken:retry.leaseToken};
+    assert.equal((await f.worker('EnsureYouTubeCover',ref)).ready,false);assert.equal(requests,1);
+    const waiting=await f.worker('UpdateTask',{...ref,status:'completed'});
+    assert.equal(waiting.task.status,'queued');assert.equal(waiting.video.publicationIssue,'等待自动生成封面');
+    setCover('https://example.invalid/vod-cover.jpg');
+    f.advance(60001);
+    retry=await f.worker('ClaimTask',{workerCapabilities:['youtube_classify_retry_v1']});
+    const lease2={taskId:retry.task.taskId,leaseToken:retry.leaseToken};
+    assert.equal((await f.worker('EnsureYouTubeCover',lease2)).ready,true);
+    const final=await f.worker('UpdateTask',{...lease2,status:'completed'});
+    assert.equal(isPublicVideo(final.video),true);assert.equal(final.video.coverURL,'https://example.invalid/vod-cover.jpg');
+    assert.equal(final.video.qualityReview.qualityScore,88);assert.equal(requests,1);
 });
 test('catalog sampling is opt-in, run-limited, idempotent and distinct from media authorization',async()=>{
     const {f,identity,call}=await youtubeFixture();

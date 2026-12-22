@@ -173,6 +173,7 @@ const contentWorkbench = require('./contentWorkbench').createContentWorkbench(db
     uploadSignature: getVodUploadSignature,
     mediaInfo: ({fileId})=>getVodMediaInfo({fileId,preferOriginal:true}),
     uploadRecovery: require('./youtubeUploadRecovery').createUploadRecovery(vodRequest,{subAppId:process.env.VOD_SUB_APP_ID}),
+    requestYoutubeCover,
     sendShortfall: sendDailyShortfall,
     uploadAvatar: require('./youtubeAvatar').createAvatarUploader(app,databaseEnv),
 });
@@ -2671,6 +2672,15 @@ async function vodRequest(action, params, timeoutMs) {
         req.write(payload);
         req.end();
     });
+}
+
+async function requestYoutubeCover(fileId,attempt=1) {
+    const sessionId='plazacover'+crypto.createHash('sha256').update(fileId+(attempt>=4?':'+attempt:'')).digest('hex').slice(0,30);
+    const result=await vodRequest('ProcessMedia',{FileId:fileId,
+        ...(process.env.VOD_SUB_APP_ID?{SubAppId:Number(process.env.VOD_SUB_APP_ID)}:{}),
+        MediaProcessTask:{CoverBySnapshotTaskSet:[{Definition:10,PositionType:'Percent',PositionValue:5}]},SessionId:sessionId},8000);
+    if(result.success&&result.TaskId || ['InvalidParameterValue.SessionId','FailedOperation.TaskDuplicate'].includes(result.Error?.Code))return;
+    throw Object.assign(new Error('点播封面生成请求未完成'),{code:'VOD_COVER_UNAVAILABLE'});
 }
 
 // 测试用 - 直接返回 ApplyUpload 原始响应

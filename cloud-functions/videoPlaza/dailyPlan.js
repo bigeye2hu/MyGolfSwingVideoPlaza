@@ -359,6 +359,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             }
         } else if(stored) {
             const active=day.state==='running'||settings.enabled;
+            if(day.youtubePublicationTarget && !day.settlement)rememberSettlement(day);
             day.state='settled';day.settledAt=closeAt(day.date);
             day.notice=active&&view(day).shortfall?'pending':'';
         }
@@ -451,6 +452,10 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const manual=await latestManual(tx);
         const managed=settings.revision>0||(platform==='youtube'&&requireManagedYouTube);
         const grant=(permitted,runId)=>({dailyManaged:managed,permitted:!managed||permitted,day:runId});
+        if(platform==='youtube'){
+            const receipt=await uploadReceipt(tx,source);
+            if(receipt && await lateUploadRun(tx,receipt,settings))return grant(true,receipt.date);
+        }
         const liveSlot=item=>item && item.phase!=='released' && (platform!=='youtube'||item.phase!=='reserved'||online);
         if(manual?.state==='running' && liveSlot(manual.slots[k]))return grant(true,manual.runId);
         if(day.state==='running' && now()<closeAt(day.date) && liveSlot(day.slots[k]))return grant(true,day.date);
@@ -498,6 +503,17 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const firstRequestedAt=receipt.firstRequestedAt||slot?.uploadRequestedAt||slot?.reservedAt;
         return {...receipt,firstRequestedAt,lastRequestedAt:receipt.lastRequestedAt||firstRequestedAt};
     }
+    async function lateUploadRun(tx,receipt,settings) {
+        if(!receipt)return null;
+        const manual=isManualRun(receipt.date);
+        if(!manual && !settings?.enabled)return null;
+        const run=await read(tx,manual?receipt.date:dailyId(receipt.date));
+        const slot=run?.slots?.[slotKey('youtube',receipt.source)];
+        // Renew only an upload that already received a signature, not a
+        // directory entry or a previously unclaimed candidate.
+        return run?.youtubePublicationTarget && ['settled','completed','exhausted'].includes(run.state) &&
+            slot?.source===receipt.source && slot.phase==='uploading'?run:null;
+    }
     async function uploadPermit(tx,id,commit) {
         const settings=await read(tx,'daily_settings');
         if(!settings){
@@ -506,10 +522,14 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         }
         const lock='daily_upload_'+slotKey('youtube',id);
         const receipt=await uploadReceipt(tx,id);
-        // A receipt authorizes late commit only. Renewing a signature always
-        // requires a reservation on a currently active run.
+        // An existing source-bound receipt permits late commit and renewal
+        // of the same unfinished upload, without consuming a new day's slot.
         if(commit && receipt)return receipt.date;
         if(commit)throw failure('DAILY_SLOT_REQUIRED','此作品尚未取得上传名额');
+        if(receipt && await lateUploadRun(tx,receipt,settings)){
+            await put(tx,lock,{date:receipt.date,source:id,firstRequestedAt:receipt.firstRequestedAt||now(),lastRequestedAt:now()});
+            return receipt.date;
+        }
         const manual=await latestManual(tx);
         const mark=({day})=>{
             const item=day.slots[slotKey('youtube',id)];
@@ -541,11 +561,24 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         await put(tx,'linux_catalog_status',{state,runId:runId||null,seenAt:now()});
         return {success:true};
     }
+    function rememberSettlement(day) {
+        const {completed,published,inFlight,targetCompleted,shortfall}=view(day,now());
+        day.settlement={completed,published,inFlight,targetCompleted,shortfall};
+    }
     async function progress(tx,date,platform,source,phase,videoId,published) {
         if(!date)return;
         const mark=({day})=>{
             const k=slotKey(platform,source),item=day.slots[k];
-            if(!item||['verified','released'].includes(item.phase))return;
+            if(!item||item.phase==='released')return;
+            if(item.phase==='verified'){
+                // A successful classification retry can publish an already
+                // verified video, but never overwrite its source or FileId.
+                if(day.youtubePublicationTarget&&platform==='youtube'&&phase==='verified'&&published===true&&
+                    item.published!==true&&item.videoId===videoId){
+                    item.published=true;item.updatedAt=now();
+                }
+                return;
+            }
             if(phase==='released'){
                 if(day.youtubePublicationTarget && platform==='youtube'){
                     day.releasedYoutubeAttempts=(day.releasedYoutubeAttempts||0)+1;
@@ -563,7 +596,20 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 mark({day});await put(tx,date,day);
             }
         }
-        else await change(tx,{date,mutate:mark});
+        else {
+            const day=await read(tx,dailyId(date));
+            if(day?.state==='settled'&&day.youtubePublicationTarget&&platform==='youtube'){
+                if(!day.settlement)rememberSettlement(day);
+                mark({day});
+                await put(tx,dailyId(date),day);
+            }else {
+                const changed=await change(tx,{date,mutate:mark});
+                if(changed.stored&&changed.day.state==='settled'&&changed.day.youtubePublicationTarget&&platform==='youtube'){
+                    mark({day:changed.day});
+                    await put(tx,dailyId(date),changed.day);
+                }
+            }
+        }
     }
     async function notify(date) {
         if(!sendShortfall)return;
@@ -577,7 +623,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 await put(tx,id,{...day,notice:'unknown'});return null;
             }
             Object.assign(day,{notice:'sending',deliveryHash,retryAt:now()+900000});
-            await put(tx,id,day);return view(day);
+            await put(tx,id,day);return {...view(day),...(day.settlement||{})};
         });
         if(!lease)return;
         let outcome='sent';
