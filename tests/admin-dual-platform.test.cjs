@@ -107,6 +107,11 @@ domTest('YouTube publication target stays incomplete even after the material quo
   assert.match(root.textContent,/自动恢复上传回执/);
   assert.match(root.textContent,/VOD_COMMIT_TIMEOUT/);
   assert.match(root.textContent,/连续失败 2 次.*下次重试/);
+  Object.assign(response.day,{state:'settled',published:{douyin:0,youtube:3},targetCompleted:{douyin:0,youtube:3},shortfall:0,
+    settlement:{shortfall:2,targetCompleted:{douyin:0,youtube:0}}});
+  await w.huibeiDailyAutomation.mount(root,async()=>response);
+  assert.match(root.querySelector('.daily-overview').textContent,/今日 YouTube 已发布3 \/ 2/);
+  assert.match(root.textContent,/22:00 结算时缺额 2 条 · 结算后已补发 3 条/);
 });
 
 domTest('current batch distinguishes actual start, blocked sources and older independent history',async t=>{

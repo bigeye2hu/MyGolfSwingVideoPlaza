@@ -125,8 +125,10 @@
     const {settings, day, windowsOnline} = response;
     const active = day || {};
     const goal = active.goal ? sum(active.goal) : settings.douyinCount + settings.youtubeCount;
-    const confirmed = active.didRun && Number.isInteger(active.shortfall) ? Math.max(0, goal - active.shortfall) : sum(targetCounts(active));
     const publicationTarget=active.youtubePublicationTarget===true&&active.goal?.youtube>0;
+    const confirmed=publicationTarget&&!active.goal.douyin?(active.targetCompleted?.youtube??active.published?.youtube??0):
+      active.didRun&&Number.isInteger(active.shortfall)?Math.max(0,goal-active.shortfall):sum(targetCounts(active));
+    const latePublished=active.settlement?Math.max(0,(active.targetCompleted?.youtube||0)-(active.settlement.targetCompleted?.youtube||0)):0;
     const progressLabel=publicationTarget?(active.goal.douyin>0?'今日目标进度':'今日 YouTube 已发布'):'今日已验素材';
     const progressNote=publicationTarget?(active.goal.douyin>0?'抖音验收 · YouTube 发布':'已验素材 '+(active.completed?.youtube||0)+' 条'):'不等于 App 已发布';
     let status = !settings.revision ? '待启用' : !settings.enabled ? '已暂停' :
@@ -162,7 +164,8 @@
       (settings.douyinEnabled===false?'<p class="daily-muted">抖音原有采集总开关已关闭。</p>':'')+
       (kinds.some(([key])=>active.published?.[key]==null)?'<p class="daily-muted">— 表示当前云端没有提供对应发布回执，不代表发布数为零；App 当前公开状态见视频管理。</p>':'')+
       (['running','settled'].includes(active.state) && !goalReached(active) && active.shortfall !== 0 && active.reason ? '<p>' + escape(response.automaticCatalogDiscovery?active.reason.replace('YouTube 已选入频道作品，等待核对素材使用范围','YouTube 已登记频道作品，自动查找可交付素材；仅目录记录不计入交付目标'):active.reason) + '</p>' : '') +
-      (active.state === 'settled' ? '<p>当日缺额 ' + escape(active.shortfall ?? 0) + ' 条' +
+      (active.state === 'settled' ? '<p>当前缺额 ' + escape(active.shortfall ?? 0) + ' 条' +
+        (active.settlement? ' · 22:00 结算时缺额 '+escape(active.settlement.shortfall??0)+' 条'+(latePublished?' · 结算后已补发 '+escape(latePublished)+' 条':''):'')+
         (active.notice ? ' · 邮件' + escape(noticeLabels[active.notice] || active.notice) : '') + '</p>' : '')+
       batchDetails(day,response);
   }
