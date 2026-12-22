@@ -8,3 +8,10 @@
 - 不自动生成素材使用记录，不修改生产授权、已发布作品、Windows 程序或 Linux 下载/分类服务。
 
 验收：云端和 Linux 回归覆盖范围键、排除未选类型、保留已领任务及已有素材记录；DOM 回归覆盖只保存类型、仅公开用途记录、作者录入和并发时的频道链接保护。真实 Chrome 1440px 和 390px 合成数据页面检查无弹窗横向溢出。旧管理页仅编辑作品标题的独立回归仍留待下一轮。
+
+## 生产部署回执
+
+- 北京时间 2026-12-23，源码提交 `0fb40fa`。云端基于正式代码回读包，仅替换 `youtubeChannels.js`。CLI 的首次 COS 更新因入口文件未找到失败，原正式服务仍可响应；随后使用 SCF `UpdateFunctionCode` 上传根目录含 `index.js` 的 ZIP 成功，状态恢复 Active。代码回读与候选包一致，仅 `node_modules/.package-lock.json` 平台生成元数据有差异。函数环境、运行时、超时、内存等配置摘要与部署前一致，公开 `getTrackStyleConfig` 请求正常。
+- 静态后台仅替换 `index.html`、`content-workbench.html`、`content-workbench.js`、`daily-automation.js`；正式 HTTPS 入口及 9527 入口四个文件 SHA-256 均与本地提交一致。Linux 目录定时器和处理服务均为 active。未改动采集计划、频道数据库记录或实际作品。
+- 云函数与 Linux 共 290 项回归通过，仓库 Python 11 项通过；管理页 13 项通过、1 项旧标题编辑用例失败（不属于本次设置变更）。
+- 回退：Mac 私密生产备份目录 `channel-settings-20261223/before.zip`（CLI 解包目录），静态 `/opt/admin-server-backups/channel-settings-20261223/before/`。恢复旧代码时保留新字段及现有任务记录，不清理数据库。
