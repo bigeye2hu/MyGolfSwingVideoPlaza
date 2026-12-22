@@ -586,7 +586,9 @@
     if (!url) return '';
     const channel = `<a class="button-link" href="${attr(url)}" target="_blank" rel="noopener noreferrer">YouTube 频道</a>`;
     const identity=window.huibeiYouTubeChannel?.parse(url);
-    return channel + (advanced() ? (identity&&!identity.id?`<span class="hint">${escape(window.huibeiYouTubeChannel.pending)}</span>`:button('youtube-config', 'YouTube 采集设置', `data-id="${attr(author.id)}"`)) : '');
+    const avatarState=author.avatarImport?.state,busy=window.huibeiYouTubeAvatar?.isBusy(author.id);
+    const avatar=identity&&!author.avatarURL?button('youtube-avatar',busy?'获取头像中':avatarState==='retrying'?'重试头像':'导入头像',`data-id="${attr(author.id)}" ${busy?'disabled':''}`):'';
+    return channel + avatar + (advanced() ? (identity&&!identity.id?`<span class="hint">${escape(window.huibeiYouTubeChannel.pending)}</span>`:button('youtube-config', 'YouTube 采集设置', `data-id="${attr(author.id)}"`)) : '');
   }
   function youtubeSelectionId(value, kind) {
     const input = value.trim(), isId = id => /^[A-Za-z0-9_-]{11}$/.test(id || '');
@@ -1304,6 +1306,11 @@
     if (action === 'new-author') editAuthor('');
     if (action === 'edit-author') editAuthor(id);
     if (action === 'youtube-config') await openYouTubeConfig(id);
+    if (action === 'youtube-avatar') {
+      element.disabled=true;
+      try{const result=await window.huibeiYouTubeAvatar.import(api,id,{onProgress:()=>{element.textContent='获取头像中';}});toast(result.state==='completed'?'头像导入成功':result.browserFailed?'浏览器暂未获取，后台继续自动重试':'头像已排队，将自动获取');await navigate();}
+      catch(error){toast(readableError(error),true);element.disabled=false;}
+    }
     if (action === 'author-videos') { state.filters.coachId = id; state.filters.page = 1; if (location.hash === '#library') navigate(); else location.hash = 'library'; }
     if (action === 'new-category') editCategory('', element.dataset.parent || '');
     if (action === 'edit-category') editCategory(id);

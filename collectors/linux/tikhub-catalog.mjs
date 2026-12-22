@@ -134,5 +134,11 @@ export function createTikHubCatalog({request}){
       throw Error('TikHub 未确认频道和账号一致')
     return {channelId:d.channel_id,channelUrl:'https://www.youtube.com/channel/'+d.channel_id,verifiedHandle:handle}
   }
-  return {open,readEntries:(rotation,c,k,options)=>orderedEntries(rotation,c,k,{...options,open}),readMetadata,list,resolve}
+  function avatar(channel){
+    if(!channelId(channel))throw Error('频道身份无效')
+    const info=request('get_channel_description',{channel_id:channel,need_format:'true'})
+    if(info.channel_id!==channel||!Array.isArray(info.avatar))throw Error('频道头像归属未确认')
+    return info.avatar
+  }
+  return {open,readEntries:(rotation,c,k,options)=>orderedEntries(rotation,c,k,{...options,open}),readMetadata,list,resolve,avatar}
 }

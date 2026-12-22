@@ -137,6 +137,67 @@ test('registered authors have both public catalogs followed automatically withou
     await assert.rejects(call('ClaimYouTubeDailySlot',{orgId,...other}),{code:'YOUTUBE_NOT_AUTHORIZED'});
 });
 
+test('Linux imports a requested channel avatar, backs off on failure and preserves a later manual avatar',async()=>{
+    const orgId='test-org',key='avatar-fixture',channelId='UC'+'a'.repeat(22);
+    let race=false,uploads=0;
+    const refId='coach',url='https://fixture.invalid/coach.png';
+    const f=await fixture({youtubeOrgId:orgId,linuxDiscoveryKey:key,requireManagedYouTube:true,uploadAvatar:async()=>{
+        uploads++;if(race)await f.db.collection('plaza_coaches').doc(refId).update({avatarURL:'https://fixture.invalid/manual.png'});return url;
+    }});
+    const ref=f.db.collection('plaza_coaches').doc(refId);
+    await ref.update({externalLinks:[{platform:'youtube',url:'https://www.youtube.com/channel/'+channelId}]});
+    const op=(name,p={})=>f.call(name,p,f.owner.token);
+    const linux=(name,p={})=>f.call(name,{...p,orgId,discoveryKey:key},null);
+    await assert.rejects(f.call('LinuxClaimAvatar',{orgId,discoveryKey:'wrong'},null),{code:'DISCOVERY_DISABLED'});
+    assert.equal((await op('RequestYouTubeAvatar',{coachId:'coach-one'})).state,'queued');
+    const first=(await linux('LinuxClaimAvatar')).job;
+    assert.equal(first.channelId,channelId);
+    assert.equal((await linux('LinuxClaimAvatar')).job,null);
+    const failed=await linux('LinuxAvatarFailure',first);
+    assert.equal(failed.retryAt,f.now()+60000);
+    assert.equal((await linux('LinuxClaimAvatar')).job,null);
+    assert.equal((await op('RequestYouTubeAvatar',{coachId:'coach-one'})).state,'queued');
+    const second=(await linux('LinuxClaimAvatar')).job;
+    assert.notEqual(second.attemptId,first.attemptId);
+    const image={sourceUrl:'https://yt3.googleusercontent.com/ytc/photo',imageBase64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmT8AAAAASUVORK5CYII='};
+    await assert.rejects(linux('LinuxFillAvatar',{...first,...image}),{code:'YOUTUBE_AVATAR_STALE'});
+    assert.equal((await linux('LinuxFillAvatar',{...second,...image})).filled,true);
+    assert.equal((await ref.get()).data[0].avatarURL,url);
+    assert.equal((await ref.get()).data[0].avatarImport.state,'completed');
+    assert.equal((await op('RequestYouTubeAvatar',{coachId:'coach-one'})).state,'completed');
+    assert.equal((await linux('LinuxClaimAvatar')).job,null);
+    assert.equal((await f.rows('plaza_youtube_tasks')).length,0);
+    await ref.update({avatarURL:''});
+    const third=(await linux('LinuxClaimAvatar')).job;
+    race=true;
+    assert.equal((await linux('LinuxFillAvatar',{...third,...image})).filled,false);
+    assert.equal((await ref.get()).data[0].avatarURL,'https://fixture.invalid/manual.png');
+    assert.equal(uploads,2);
+});
+
+test('verified Linux avatar metadata survives download failure and permits fallback from an authenticated browser',async()=>{
+    const orgId='test-org',key='avatar-fixture',channelId='UC'+'a'.repeat(22),url='https://yt3.googleusercontent.com/ytc/photo';
+    const imageBase64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmT8AAAAASUVORK5CYII=';
+    const f=await fixture({youtubeOrgId:orgId,linuxDiscoveryKey:key,requireManagedYouTube:true,uploadAvatar:async()=> 'https://fixture.invalid/coach.png'});
+    const ref=f.db.collection('plaza_coaches').doc('coach');
+    await ref.update({externalLinks:[{platform:'youtube',url:'https://www.youtube.com/channel/'+channelId}]});
+    const op=(name,p={})=>f.call(name,p,f.owner.token);
+    const linux=(name,p={})=>f.call(name,{...p,orgId,discoveryKey:key},null);
+    const request={coachId:'coach-one',channelId,sourceUrl:url,imageBase64};
+    await assert.rejects(op('CompleteYouTubeAvatar',request),{code:'YOUTUBE_AVATAR_STALE'});
+    const job=(await linux('LinuxClaimAvatar')).job;
+    await assert.rejects(linux('LinuxAvatarThumbnail',{...job,thumbnail:{url:'https://example.invalid/img',width:1,height:1}}),{code:'YOUTUBE_AVATAR_INVALID'});
+    await linux('LinuxAvatarThumbnail',{...job,thumbnail:{url,width:1,height:1}});
+    await linux('LinuxAvatarFailure',job);
+    const status=await op('GetYouTubeAvatarImport',{coachId:'coach-one'});
+    assert.equal(status.state,'retrying');assert.equal(status.thumbnail.url,url);
+    await assert.rejects(op('CompleteYouTubeAvatar',{...request,sourceUrl:url+'2'}),{code:'YOUTUBE_AVATAR_STALE'});
+    assert.equal((await op('CompleteYouTubeAvatar',request)).state,'completed');
+    assert.equal((await ref.get()).data[0].avatarImport.state,'completed');
+    assert.equal((await ref.get()).data[0].avatarURL,'https://fixture.invalid/coach.png');
+    assert.equal((await linux('LinuxClaimAvatar')).job,null);
+});
+
 test('explicit capture types constrain Linux selection without revoking existing material records or a claimed item',async()=>{
     const {f,call,identity}=await youtubeFixture({requireManagedYouTube:true,automaticCatalogDiscovery:true,linuxDiscoveryKey:'catalog-fixture'});
     const off={videos:false,shorts:false},videos={videos:true,shorts:false},shorts={videos:false,shorts:true},both={videos:true,shorts:true};

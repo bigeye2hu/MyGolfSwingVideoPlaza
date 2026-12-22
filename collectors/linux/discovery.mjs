@@ -11,9 +11,12 @@ import {orderedEntries} from '../windows/youtube-channel-order.mjs'
 import {channelById,cloudBindingKey,configurePartner,openTab,partners,scanPartners} from '../windows/partner-channels.mjs'
 import {createTikHubCatalog,createTikHubRequest} from './tikhub-catalog.mjs'
 import {readResumableBaseline} from './channel-baseline.mjs'
+import {avatarThumbnail} from '../windows/workbench-avatars.mjs'
+import {chooseAvatar,downloadLinuxAvatar,syncLinuxAvatar} from './avatars.mjs'
 
 const actions={GetYouTubeCollectorManifest:'LinuxDiscoveryPlan',ConfirmYouTubeDiscovery:'LinuxDiscoveryItem',
-  ListYouTubeHandleJobs:'LinuxDiscoveryHandles',ResolveYouTubeHandle:'LinuxDiscoveryResolveHandle',Report:'LinuxDiscoveryReport'}
+  ListYouTubeHandleJobs:'LinuxDiscoveryHandles',ResolveYouTubeHandle:'LinuxDiscoveryResolveHandle',Report:'LinuxDiscoveryReport',
+  ClaimAvatar:'LinuxClaimAvatar',FillAvatar:'LinuxFillAvatar',AvatarFailure:'LinuxAvatarFailure',AvatarThumbnail:'LinuxAvatarThumbnail'}
 const noProxy=()=>''
 function publicCatalogRequest(address,_proxy,body){
   const u=new URL(address)
@@ -117,9 +120,18 @@ async function main(){
   try{await syncYouTubeHandles({home,config,call,isPaused:()=>false,
     resolve:catalog?catalog.resolve:h=>resolveYouTubeHandle(h,{request:publicCatalogRequest,proxyFor:noProxy})})}
   catch{handleError=true}
+  let avatarResult=null,avatarError=false
+  try{avatarResult=await syncLinuxAvatar({call,orgId,load:async(id,record,cached)=>{
+    if(cached)return downloadLinuxAvatar(cached)
+    const choices=catalog?catalog.avatar(id):[avatarThumbnail(publicCatalogRequest('https://www.youtube.com/channel/'+id+'/videos?hl=en'),id)]
+    const thumbnail=chooseAvatar(choices)
+    await record(thumbnail)
+    return downloadLinuxAvatar(thumbnail)
+  }})}
+  catch{avatarError=true}
   console.log(JSON.stringify({...await scanOnce({home,config,call,...(catalog?{
     readEntries:catalog.readEntries,readMetadata:catalog.readMetadata,readDirectory:catalog.list,
-    readInitialDirectory:(dir,p,k)=>readResumableBaseline(dir,p,k,{open:catalog.open})}: {})}),handleError}))
+    readInitialDirectory:(dir,p,k)=>readResumableBaseline(dir,p,k,{open:catalog.open})}: {})}),handleError,avatarResult,avatarError}))
   if(handleError)process.exitCode=1
 }
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url))

@@ -1,12 +1,13 @@
 'use strict';
 
-const {createHash} = require('crypto');
+const {createHash,randomBytes} = require('crypto');
 const {readAvatar} = require('./youtubeAvatar');
 const YOUTUBE_COLLECTIONS = {CONFIG:'plaza_youtube_channels', TASKS:'plaza_youtube_tasks'};
 const YOUTUBE_ACTIONS = {
     GetYouTubeChannelConfig:'ingestion.manage', SaveYouTubeChannelConfig:'ingestion.manage',
     SelectYouTubeVideo:'ingestion.manage', GetYouTubeCollectorManifest:'youtube.import',
-    ConfirmYouTubeDiscovery:'youtube.import', ListYouTubeAvatarJobs:'youtube.import', FillYouTubeAvatar:'youtube.import',
+    ConfirmYouTubeDiscovery:'youtube.import', ListYouTubeAvatarJobs:'youtube.import', FillYouTubeAvatar:'youtube.import', RequestYouTubeAvatar:'coach.edit',
+    GetYouTubeAvatarImport:'coach.read', CompleteYouTubeAvatar:'coach.edit',
     ListYouTubeHandleJobs:'youtube.import', ResolveYouTubeHandle:'youtube.import',
 };
 // Deployment mappings for verified handles. Canonical channel IDs do not need an alias.
@@ -450,7 +451,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const filter=linkedOnly?{externalLinks:db.command.elemMatch({platform:'youtube'})}:{};
         if(after)filter._id=db.command.gt(after);
         let query=tx.collection('plaza_coaches').where(filter).orderBy('_id','asc').limit(limit);
-        if(query.field)query=query.field({_id:true,id:true,orgId:true,externalLinks:true,avatarURL:true,deleted:true,revision:true});
+        if(query.field)query=query.field({_id:true,id:true,orgId:true,externalLinks:true,avatarURL:true,avatarImport:true,deleted:true,revision:true});
         return (await query.get()).data;
     }
     async function channelBindings(tx,linkedOnly=false) {
@@ -465,7 +466,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
                 const channelId=linkedChannel(coach);
                 if(!channelId)continue;
                 byChannel.set(channelId,(byChannel.get(channelId)||0)+1);
-                candidates.push({docId:coach._id,coachId:coach.id,channelId,hasAvatar:coach.avatarURL!=null&&coach.avatarURL!==''});
+                candidates.push({docId:coach._id,coachId:coach.id,channelId,hasAvatar:coach.avatarURL!=null&&coach.avatarURL!=='',avatarImport:coach.avatarImport});
             }
             if(data.length<100)break;
             after=data.at(-1)._id;
@@ -548,12 +549,122 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if(!target)throw fail('YOUTUBE_BINDING_CONFLICT','头像对应的教练或频道已变更');
         return target;
     }
+    async function avatarCoach(tx,coachId) {
+        if(typeof coachId!=='string'||!coachId.trim()||coachId.length>160)throw fail('YOUTUBE_COACH_INVALID','请选择教练');
+        const {data}=await tx.collection('plaza_coaches').where({id:coachId}).limit(2).get();
+        const coach=data?.[0];
+        if(data?.length!==1||coach.deleted||(coach.orgId&&coach.orgId!==orgId))throw fail('YOUTUBE_COACH_INVALID','教练不存在或归属不匹配');
+        return coach;
+    }
+    function currentThumbnail(coach,channelId) {
+        const thumbnail=coach.avatarImport?.thumbnail;
+        return thumbnail?.channelId===channelId&&thumbnail.verifiedAt>now()-86400000?thumbnail:null;
+    }
+    function avatarView(coach) {
+        if(coach.avatarURL)return {success:true,state:'completed',avatarURL:coach.avatarURL};
+        const channelId=linkedChannel(coach)||'',thumbnail=currentThumbnail(coach,channelId);
+        return {success:true,state:channelId?(coach.avatarImport?.state||'queued'):'resolving',channelId,...(thumbnail?{thumbnail}:{})};
+    }
+    async function requestAvatar(tx,{coachId}) {
+        if(!linuxDiscovery)throw fail('DISCOVERY_DISABLED','Linux 头像服务尚未启用');
+        const coach=await avatarCoach(tx,coachId);
+        if(coach.avatarURL)return avatarView(coach);
+        const channelId=linkedChannel(coach)||'';
+        if(!channelId&&!handleJob(coach))throw fail('YOUTUBE_CHANNEL_UNSUPPORTED','请先登记 YouTube 频道');
+        if(channelId)await avatarJob(tx,coachId,channelId);
+        const prior=coach.avatarImport;
+        if(currentThumbnail(coach,channelId)||prior?.channelId===channelId&&(prior.state==='queued'||prior.state==='fetching'&&prior.retryAt>now()))return avatarView(coach);
+        const avatarImport={state:'queued',channelId,requestedAt:now(),updatedAt:now(),attempts:0,retryAt:0};
+        await tx.collection('plaza_coaches').doc(coach._id).update({avatarImport});
+        return {success:true,state:channelId?'queued':'resolving'};
+    }
+    async function claimLinuxAvatar(tx) {
+        const jobs=(await channelBindings(tx,true)).filter(c=>!c.hasAvatar).map(c=>{
+            const previous=c.avatarImport;
+            const state=previous&&(!previous.channelId||previous.channelId===c.channelId)?previous:{};
+            return {...c,state};
+        }).filter(c=>!(c.state.retryAt>now()));
+        // Explicit requests first, then the oldest automatically discovered missing avatar.
+        jobs.sort((a,b)=>Number(!!b.state.requestedAt)-Number(!!a.state.requestedAt)||(a.state.updatedAt||0)-(b.state.updatedAt||0)||a.coachId.localeCompare(b.coachId));
+        const job=jobs[0];if(!job)return {success:true,orgId,job:null};
+        const attempts=(Number.isSafeInteger(job.state.attempts)?job.state.attempts:0)+1;
+        const attemptId=randomBytes(16).toString('hex');
+        const avatarImport={state:'fetching',channelId:job.channelId,requestedAt:job.state.requestedAt||0,updatedAt:now(),attempts,attemptId,retryAt:now()+120000,...(job.state.thumbnail?{thumbnail:job.state.thumbnail}:{})};
+        await tx.collection('plaza_coaches').doc(job.docId).update({avatarImport});
+        const thumbnail=currentThumbnail({avatarImport},job.channelId);
+        return {success:true,orgId,job:{coachId:job.coachId,channelId:job.channelId,attemptId,...(thumbnail?{thumbnail}:{})}};
+    }
+    async function linuxAvatarTarget(tx,params) {
+        const target=await avatarJob(tx,params.coachId,params.channelId);
+        if(target.hasAvatar)return target;
+        if(typeof params.attemptId!=='string'||target.avatarImport?.attemptId!==params.attemptId||target.avatarImport?.state!=='fetching')
+            throw fail('YOUTUBE_AVATAR_STALE','头像任务已更新，请重新领取');
+        return target;
+    }
+    async function failLinuxAvatar(tx,params) {
+        const target=await linuxAvatarTarget(tx,params);
+        if(target.hasAvatar)return {success:true,orgId};
+        const prior=target.avatarImport,delay=[60000,300000,900000,3600000][Math.min(Math.max(prior.attempts-1,0),3)];
+        const avatarImport={...prior,state:'retrying',updatedAt:now(),retryAt:now()+delay,code:'AVATAR_FETCH_FAILED'};
+        await tx.collection('plaza_coaches').doc(target.docId).update({avatarImport});
+        return {success:true,orgId,retryAt:avatarImport.retryAt};
+    }
+    async function recordLinuxThumbnail(tx,params) {
+        const target=await linuxAvatarTarget(tx,params);
+        if(target.hasAvatar)return {success:true,orgId};
+        const {url,width,height}=params.thumbnail||{};
+        let source;
+        try{source=new URL(url);}catch{throw fail('YOUTUBE_AVATAR_INVALID','头像地址无效');}
+        if(source.protocol!=='https:'||source.username||source.password||source.port||source.pathname==='/'||
+            !['yt3.googleusercontent.com','yt3.ggpht.com'].includes(source.hostname)||typeof url!=='string'||url.length>3000||
+            !Number.isInteger(width)||width!==height||width<1||width>2048)throw fail('YOUTUBE_AVATAR_INVALID','头像来源或规格无效');
+        const thumbnail={url,width,height,channelId:target.channelId,verifiedAt:now()};
+        await tx.collection('plaza_coaches').doc(target.docId).update({avatarImport:{...target.avatarImport,thumbnail}});
+        return {success:true,orgId};
+    }
+    async function completeBrowserAvatar(params,actor) {
+        const authorize=fn=>authorizedTransaction(actor,'coach.edit',fn);
+        async function check(tx){
+            const coach=await avatarCoach(tx,params.coachId);
+            if(coach.avatarURL)return {coach,already:true};
+            const channelId=linkedChannel(coach);
+            if(!channelId||channelId!==params.channelId)throw fail('YOUTUBE_BINDING_CONFLICT','频道绑定已变更');
+            await avatarJob(tx,params.coachId,channelId);
+            const thumbnail=currentThumbnail(coach,channelId);
+            if(!thumbnail||thumbnail.url!==params.sourceUrl)throw fail('YOUTUBE_AVATAR_STALE','头像来源已变更，请重新获取');
+            return {coach,channelId};
+        }
+        const before=await authorize(check);
+        if(before.already)return avatarView(before.coach);
+        const image=readAvatar(params);
+        const avatarURL=await uploadAvatar({orgId,coachId:params.coachId,channelId:before.channelId,...image});
+        return authorize(async tx=>{
+            const latest=await check(tx);
+            if(latest.already)return avatarView(latest.coach);
+            if(latest.coach._id!==before.coach._id)throw fail('YOUTUBE_BINDING_CONFLICT','教练资料已替换');
+            await tx.collection('plaza_coaches').doc(latest.coach._id).update({avatarURL,avatarImport:{...latest.coach.avatarImport,state:'completed',retryAt:0,updatedAt:now()}});
+            return {success:true,state:'completed',avatarURL};
+        });
+    }
+    async function fillLinuxAvatar(params) {
+        const original=await db.runTransaction(tx=>linuxAvatarTarget(tx,params));
+        if(original.hasAvatar)return {success:true,orgId,filled:false};
+        const image=readAvatar(params);
+        const avatarURL=await uploadAvatar({orgId,coachId:params.coachId,channelId:params.channelId,...image});
+        return db.runTransaction(async tx=>{
+            const current=await linuxAvatarTarget(tx,params);
+            if(current.docId!==original.docId)throw fail('YOUTUBE_BINDING_CONFLICT','教练资料已替换');
+            if(current.hasAvatar)return {success:true,orgId,filled:false};
+            await tx.collection('plaza_coaches').doc(current.docId).update({avatarURL,avatarImport:{...current.avatarImport,state:'completed',retryAt:0,updatedAt:now()}});
+            return {success:true,orgId,filled:true,avatarURL};
+        });
+    }
     async function handleAvatar(name,params,actor) {
         if(params.orgId!==orgId)throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
         const tx=fn=>authorizedTransaction(actor,'youtube.import',fn);
         if(name==='ListYouTubeAvatarJobs') {
             const bindings=await tx(tr=>channelBindings(tr));
-            const jobs=bindings.filter(c=>!c.hasAvatar).map(({coachId,channelId})=>({coachId,channelId}));
+            const jobs=bindings.filter(c=>!c.hasAvatar&&(!linuxDiscovery||c.avatarImport?.state==='retrying')).map(({coachId,channelId})=>({coachId,channelId}));
             return {success:true,orgId,jobs};
         }
         const {coachId,channelId}=params;
@@ -566,7 +677,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             const current=await avatarJob(tr,coachId,channelId);
             if(current.docId!==original.docId)throw fail('YOUTUBE_BINDING_CONFLICT','教练资料已替换');
             if(current.hasAvatar)return result;
-            await tr.collection('plaza_coaches').doc(current.docId).update({avatarURL});
+            await tr.collection('plaza_coaches').doc(current.docId).update({avatarURL,...(current.avatarImport?{avatarImport:{...current.avatarImport,state:'completed',retryAt:0,updatedAt:now()}}:{})});
             return {...result,filled:true};
         });
     }
@@ -582,19 +693,25 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             });
         }
         if(name==='ListYouTubeAvatarJobs'||name==='FillYouTubeAvatar')return handleAvatar(name,params,actor);
+        if(name==='CompleteYouTubeAvatar')return completeBrowserAvatar(params,actor);
         return authorizedTransaction(actor,YOUTUBE_ACTIONS[name],(tx,current)=>{
+            if(name==='RequestYouTubeAvatar')return requestAvatar(tx,params);
+            if(name==='GetYouTubeAvatarImport')return avatarCoach(tx,params.coachId).then(avatarView);
             if (name==='SaveYouTubeChannelConfig') return save(tx,params,current);
             if (name==='SelectYouTubeVideo' || name==='ConfirmYouTubeDiscovery') return register(tx,params,current,name==='SelectYouTubeVideo');
             return list(tx,params,name==='GetYouTubeCollectorManifest');
         });
     }
     async function linuxAction(tx,name,params){
+        if(name==='LinuxClaimAvatar')return claimLinuxAvatar(tx);
+        if(name==='LinuxAvatarFailure')return failLinuxAvatar(tx,params);
+        if(name==='LinuxAvatarThumbnail')return recordLinuxThumbnail(tx,params);
         if(name==='LinuxDiscoveryHandles')return handleJobs(tx,params);
         if(name==='LinuxDiscoveryResolveHandle')return resolveHandle(tx,params);
         if(name==='LinuxDiscoveryPlan')return list(tx,params,true,true);
         if(params.selection!=='catalog')throw fail('YOUTUBE_INPUT_INVALID','目录服务只能登记批次候选');
         return register(tx,params,{accountId:'linux_catalog'},false,true);
     }
-    return {handle,linuxAction,authorizedVideo,canAutoPublishCatalog,markDraft,reportDelivery,usableCategory,searchScopes,revokedSources,runTasks};
+    return {handle,linuxAction,fillLinuxAvatar,authorizedVideo,canAutoPublishCatalog,markDraft,reportDelivery,usableCategory,searchScopes,revokedSources,runTasks};
 }
 module.exports={createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS};

@@ -328,7 +328,7 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
     <button class="tab-btn active" data-tab="videos" onclick="switchTab('videos')">📹 视频管理</button>
     <button class="tab-btn" data-tab="daemon" onclick="switchTab('daemon');onDaemonTabEnter()">🤖 自动化</button>
     <button class="tab-btn" data-tab="questions" onclick="switchTab('questions');loadQuestions()">❓ 问题</button>
-    <button class="tab-btn" data-tab="coaches" onclick="switchTab('coaches')">🪪 教练资料</button>
+    <button class="tab-btn" data-tab="coaches" onclick="switchTab('coaches');loadCoaches()">🪪 教练资料</button>
     <button class="tab-btn" data-tab="content-staff" onclick="contentStaffAdmin.load()">内容人员</button>
     <button class="tab-btn" data-tab="coach-auth" onclick="switchTab('coach-auth');loadCoachManagement()">👨‍🏫 教练认证</button>
     <button class="tab-btn" data-tab="relationships" onclick="openRelationshipManager()">🔗 关系管理</button>
@@ -419,7 +419,7 @@ th .select-all, td .row-check { width: 16px; height: 16px; cursor: pointer; }
     <div class="tab-panel" id="panel-coaches">
       <div class="toolbar">
         <h2>视频广场教练资料</h2>
-        <button class="btn btn-primary" onclick="openCoachModal()">+ 添加教练</button>
+        <div style="display:flex;gap:8px"><button class="btn" type="button" onclick="loadCoaches()">刷新资料</button><button class="btn btn-primary" onclick="openCoachModal()">+ 添加教练</button></div>
       </div>
       <div class="table-wrap">
         <table>
@@ -1840,8 +1840,13 @@ function renderCoaches() {
     return;
   }
   tbody.innerHTML = allCoaches.map(c => {
-    const avatar = c.avatarURL ? `<img class="cell-thumb" src="${esc(c.avatarURL)}" style="width:36px;height:36px;border-radius:50%;">` : '—';
     const youtubeLink = (c.externalLinks || []).find(link => link.platform === 'youtube' && link.url);
+    const identity=youtubeLink&&window.huibeiYouTubeChannel.parse(youtubeLink.url);
+    const avatarState=c.avatarImport?.state;
+    const busy=window.huibeiYouTubeAvatar.isBusy(c.id);
+    const avatarHint=avatarState==='retrying'?'自动重试 '+new Date(c.avatarImport.retryAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):avatarState==='queued'?'已排队':avatarState==='fetching'?'后台获取中':'';
+    const avatar = c.avatarURL ? `<img class="cell-thumb" src="${esc(c.avatarURL)}" style="width:36px;height:36px;border-radius:50%;">` : identity?
+      `<button class="btn btn-sm" type="button" data-avatar-coach="${esc(c.id)}" ${busy?'disabled':''}>${busy?'获取中':avatarState==='retrying'?'重试头像':'导入头像'}</button>${avatarHint?`<small style="display:block;color:var(--text-secondary)">${esc(avatarHint)}</small>`:''}`:'—';
     const links = (c.externalLinks || []).filter(link => link.platform !== 'youtube').map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.platform)}</a>`).join(' · ');
     const tierLabel = c.tier === 'official_partner' ? '<span class="tag" style="background:#dbeafe;color:#2563eb">官方合作</span>' : c.tier === 'pending' ? '<span class="tag" style="background:#f3f4f6;color:#6b7280">待确认</span>' : '<span class="tag" style="background:#d1fae5;color:#059669">精选</span>';
     const autoFill = c.autoFillEnabled === false ? '<span class="tag" style="background:#fee2e2;color:#b91c1c">已关</span>' : '<span class="tag" style="background:#dcfce7;color:#15803d">开启</span>';
@@ -1852,7 +1857,7 @@ function renderCoaches() {
       <td>${tierLabel}</td>
       <td>${esc(c.certification || '—')}</td>
       <td>${autoFill}</td>
-      <td>${youtubeLink ? (window.huibeiYouTubeChannel.parse(youtubeLink.url)?.id ? '<button type="button" class="btn btn-sm" data-cs="youtube-channel" data-id="' + esc(c.id) + '">频道与采集设置</button>' : '待核对频道') : '未绑定'}</td>
+      <td>${youtubeLink ? (identity?.id ? '<button type="button" class="btn btn-sm" data-cs="youtube-channel" data-id="' + esc(c.id) + '">频道与采集设置</button>' : '<span title="系统自动解析固定频道 ID，不需要人工审核">待核对频道 · 自动解析中</span>') : '未绑定'}</td>
       <td>${links || '—'}</td>
       <td class="actions">
         <button class="btn btn-sm btn-primary" onclick="openCoachModal('${esc(c.id)}')">编辑</button>
@@ -1861,6 +1866,28 @@ function renderCoaches() {
     </tr>`;
   }).join('');
 }
+
+let coachRefreshBusy=false;
+async function refreshCoachRows(){
+  if(coachRefreshBusy)return;
+  coachRefreshBusy=true;
+  try{const data=await api('adminListCoaches');allCoaches=data.coaches||[];renderCoaches();}
+  catch(e){/* Keep the existing rows when an automatic refresh fails. */}
+  finally{coachRefreshBusy=false;}
+}
+document.getElementById('coachTableBody').addEventListener('click',async event=>{
+  const button=event.target.closest('[data-avatar-coach]');if(!button||button.disabled)return;
+  button.disabled=true;button.textContent='正在提交';
+  try{
+    const result=await window.huibeiYouTubeAvatar.import(window.contentStaffAdmin.request,button.dataset.avatarCoach,{onProgress:state=>{if(button.isConnected)button.textContent=state==='resolving'?'解析频道':state==='queued'?'已排队':'获取中';}});
+    toast(result.state==='completed'?'头像导入成功':result.browserFailed?'浏览器暂未获取，后台继续自动重试':'已排队，后台将继续获取头像');
+    await refreshCoachRows();
+  }catch(e){button.disabled=false;button.textContent='重试头像';toast(e.message,'error');}
+});
+setInterval(()=>{
+  if(document.hidden||!adminKey||!document.getElementById('panel-coaches').classList.contains('active'))return;
+  if(allCoaches.some(c=>{const link=c.externalLinks?.find(l=>l.platform==='youtube'&&l.url),identity=window.huibeiYouTubeChannel.parse(link?.url);return identity&&(!identity.id||!c.avatarURL);}))refreshCoachRows();
+},12000);
 
 const PLATFORM_OPTIONS = [
   { value: 'douyin', label: '抖音', icon: '🎵' },
@@ -1940,7 +1967,7 @@ function openCoachModal(editId) {
         ${c && c.avatarURL ? `<img src="${esc(c.avatarURL)}" class="img-preview avatar" id="avatarPreview">` : `<div class="img-upload-hint"><span class="icon">📷</span>点击选择头像图片<br>（建议 300×300，不超过 2MB）</div>`}
         <div class="img-upload-status" id="avatarUploadStatus"></div>
       </div>
-      <div class="form-hint">绑定 YouTube 频道后，已接入工作台的 Windows 采集机会在同步时补上空头像。</div>
+      <div class="form-hint">绑定 YouTube 频道后，Linux 自动补充空头像，也可以在教练列表点击导入头像。</div>
       <input type="hidden" id="f_avatarURL" value="${c ? esc(c.avatarURL || '') : ''}">
       <details class="img-url-fallback">
         <summary>手动填写 URL</summary>
@@ -3591,7 +3618,7 @@ function onDaemonTabEnter() {
 <script src="relationship-manager.js?v=20261003-roles"></script>
 <link rel="stylesheet" href="content-staff-admin.css?v=20261128-mobile">
 <link rel="stylesheet" href="daily-automation.css?v=20261222-extra-run">
-<script src="daily-automation.js?v=20261223-channel-settings"></script>
+<script src="daily-automation.js?v=20261223-coach-avatar"></script>
 <script src="content-staff-admin.js?v=20261220-windows-pair"></script>
 </body>
 </html>

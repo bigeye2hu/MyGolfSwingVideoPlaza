@@ -33,6 +33,41 @@ function owner(t){
   };
   return {window,doc};
 }
+domTest('coach table queues one missing channel avatar and keeps an existing manual avatar',async t=>{
+  const {window:w,doc}=owner(t);
+  const rows=[{...coaches[1],avatarURL:''},{...coaches[1],id:'other',avatarURL:'https://fixture.invalid/manual.jpg'}];
+  const calls=[];
+  w.fetch=async(_url,options)=>{
+    const {action}=JSON.parse(options.body);assert.equal(action,'adminListCoaches');
+    return {json:async()=>({success:true,coaches:rows})};
+  };
+  w.contentStaffAdmin={request:async(action,p)=>{
+    calls.push([action,p]);rows[0].avatarImport={state:'queued'};return {success:true,state:'queued'};
+  }};
+  const importAvatar=w.huibeiYouTubeAvatar.import;
+  w.huibeiYouTubeAvatar.import=(request,id)=>importAvatar(request,id,{polls:0});
+  await w.loadCoaches();
+  const button=doc.querySelector('[data-avatar-coach=louis]');
+  assert.ok(button);assert.equal(doc.querySelector('[data-avatar-coach=other]'),null);
+  button.click();await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(calls.length,1);assert.equal(calls[0][0],'RequestYouTubeAvatar');assert.equal(calls[0][1].coachId,'louis');
+  assert.match(doc.querySelector('[data-avatar-coach=louis]').parentElement.textContent,/已排队/);
+  rows[0].avatarURL='https://fixture.invalid/imported.jpg';await w.refreshCoachRows();
+  assert.equal(doc.querySelector('[data-avatar-coach=louis]'),null);
+  assert.ok(doc.querySelector('img[src="https://fixture.invalid/imported.jpg"]'));
+});
+domTest('browser avatar import waits for verified metadata and uses the existing authenticated upload',async t=>{
+  const {window:w}=owner(t),calls=[];
+  const thumbnail={url:'https://yt3.googleusercontent.com/ytc/photo',width:900,height:900},channelId='UC'+'a'.repeat(22);
+  const request=async(action,p)=>{calls.push([action,p]);return {RequestYouTubeAvatar:{state:'queued'},GetYouTubeAvatarImport:{state:'retrying',channelId,thumbnail},CompleteYouTubeAvatar:{state:'completed',avatarURL:'https://fixture.invalid/imported.jpg'}}[action];};
+  const result=await w.huibeiYouTubeAvatar.import(request,'louis',{wait:async()=>{},load:async t=>{assert.equal(t.url,thumbnail.url);return 'fixture-bytes';}});
+  assert.equal(result.state,'completed');
+  assert.deepEqual(calls.map(([action])=>action),['RequestYouTubeAvatar','GetYouTubeAvatarImport','CompleteYouTubeAvatar']);
+  assert.equal(calls[2][1].channelId,channelId);assert.equal(calls[2][1].sourceUrl,thumbnail.url);
+  calls.length=0;
+  const failed=await w.huibeiYouTubeAvatar.import(request,'louis',{wait:async()=>{},load:async()=>{throw Error('offline');}});
+  assert.equal(failed.browserFailed,true);assert.equal(calls.length,2);
+});
 domTest('inventory filters real rows, distinguishes publication from media checks and resets selection',async t=>{
   const {window:w,doc}=owner(t);
   await w.loadCoaches();

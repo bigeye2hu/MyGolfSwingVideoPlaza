@@ -1618,9 +1618,10 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
     }
     async function handleInternal(name,params,token) {
         await ensureCollections();
-        if(['LinuxDiscoveryPlan','LinuxDiscoveryItem','LinuxDiscoveryReport','LinuxDiscoveryHandles','LinuxDiscoveryResolveHandle'].includes(name)){
+        if(['LinuxDiscoveryPlan','LinuxDiscoveryItem','LinuxDiscoveryReport','LinuxDiscoveryHandles','LinuxDiscoveryResolveHandle','LinuxClaimAvatar','LinuxFillAvatar','LinuxAvatarFailure','LinuxAvatarThumbnail'].includes(name)){
             if(!linuxDiscoveryKey || typeof params.discoveryKey!=='string' || !safeEqual(linuxDiscoveryKey,params.discoveryKey) ||
                 !youtubeOrgId || params.orgId!==youtubeOrgId)throw fail('DISCOVERY_DISABLED','目录服务身份或组织不匹配');
+            if(name==='LinuxFillAvatar')return youtubeChannels.fillLinuxAvatar(params);
             return db.runTransaction(async tx=>{
                 if(name==='LinuxDiscoveryReport')return daily.discoveryReport(tx,params);
                 return youtubeChannels.linuxAction(tx,name,params);
