@@ -362,11 +362,20 @@
     if(!response.ok||Number(response.headers.get('content-length'))>limit)throw Error('头像暂时无法获取');
     const blob=await response.blob();
     if(!['image/jpeg','image/png'].includes(blob.type)||!blob.size||blob.size>limit)throw Error('头像格式或大小无效');
-    if(typeof createImageBitmap==='function'){
-      const bitmap=await createImageBitmap(blob),matches=bitmap.width===thumbnail.width&&bitmap.height===thumbnail.height;bitmap.close();
-      if(!matches)throw Error('头像尺寸未匹配频道来源');
-    }
-    return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.readAsDataURL(blob);});
+    const bitmap=await createImageBitmap(blob);
+    let compressed;
+    try{
+      if(bitmap.width!==thumbnail.width||bitmap.height!==thumbnail.height)throw Error('头像尺寸未匹配频道来源');
+      const canvas=document.createElement('canvas'),size=Math.min(300,bitmap.width);
+      canvas.width=canvas.height=size;
+      const ctx=canvas.getContext('2d',{alpha:false});ctx.fillStyle='#fff';ctx.fillRect(0,0,size,size);ctx.drawImage(bitmap,0,0,size,size);
+      for(const quality of [.8,.65,.45,.25]){
+        compressed=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+        if(compressed&&compressed.size<=32*1024)break;
+      }
+      if(!compressed||compressed.size>32*1024)throw Error('头像压缩后仍超出上传限制');
+    }finally{bitmap.close();}
+    return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.readAsDataURL(compressed);});
   }
   function importYouTubeAvatar(request,coachId,{onProgress=()=>{},wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),load=readPublicAvatar,polls=24}={}){
     if(avatarRequests.has(coachId))return avatarRequests.get(coachId);

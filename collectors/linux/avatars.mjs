@@ -26,7 +26,18 @@ export function downloadLinuxAvatar(thumbnail,{run=spawnSync}={}){
     {maxBuffer:maxBytes,timeout:15000})
   if(result.error||result.status!==0)throw Error('暂时无法获取频道头像')
   checkAvatar(result.stdout,thumbnail)
-  return {sourceUrl:thumbnail.url,imageBase64:result.stdout.toString('base64')}
+  let bytes=result.stdout
+  if(bytes.length>32*1024){
+    const size=Math.min(300,thumbnail.width)
+    for(const quality of ['5','10','20']){
+      const converted=run('ffmpeg',['-nostdin','-v','error','-i','pipe:0','-vf',`scale=${size}:${size}`,'-frames:v','1','-q:v',quality,'-f','image2pipe','-vcodec','mjpeg','pipe:1'],{input:result.stdout,maxBuffer:maxBytes,timeout:15000})
+      if(converted.status===0&&Buffer.isBuffer(converted.stdout)&&converted.stdout.length<=32*1024){
+        checkAvatar(converted.stdout,{width:size,height:size});bytes=converted.stdout;break
+      }
+    }
+    if(bytes.length>32*1024)throw Error('头像压缩后仍超出上传限制')
+  }
+  return {sourceUrl:thumbnail.url,imageBase64:bytes.toString('base64')}
 }
 
 export async function syncLinuxAvatar({call,orgId,load}){

@@ -7,3 +7,10 @@
 - 本轮聚焦 YouTube 频道头像，现有抖音头像和手动上传行为保留。
 
 MotHaiBa 上线前核对：正式后台已解析 `UCvB1xMUyeP52uBUiv-EVZkA`，头像仍为空；TikHub 返回该固定频道的 900×900 JPEG 头像。Linux 直连图片超时，Mac 已配置的系统代理成功取得 88,555 字节原图，且 CDN CORS 允许网页读取。复用浏览器正常网络配置，无需新增服务或代理配置。
+
+## 正式验收
+
+- 生产云函数、Linux 定时发现程序和管理页于北京时间 2026-12-23 更新，云函数状态 Active、配置摘要不变，业务代码回读与提交一致。Linux 自然定时轮次登记 MotHaiBa 的头像元数据及重试状态，视频计划仍为 idle；未启动额外采集。
+- 真实原图提交遇到 `EXCEED_MAX_PAYLOAD_SIZE`。已在正式上传路径增加 300×300 JPEG 压缩及 32 KiB 文件上限，避免 Base64 体积超过网关限制。真实 Chrome 使用同一原图验证浏览器压缩为 17,276 字节；Linux FFmpeg 压缩验证为 14,211 字节。
+- 使用正式负责人接口和 Mac 正常网络下载后的 300×300 JPEG 完成 MotHaiBa 头像入库。腾讯云公开头像 HTTP 200，实际 28,549 字节，正式回执为 completed。未修改教练等级、频道配置、视频任务或其他教练头像。
+- 云函数与 Linux 回归共 294 项通过，头像按钮、浏览器失败回退及旧频道录入的 DOM 回归通过。回退位置：Mac 私密备份 `coach-avatar-20261223/before/`，Linux `/opt/video-plaza-backups/coach-avatar-20261223/before/`，管理页 `/opt/admin-server-backups/coach-avatar-20261223/before/`；保留生产已上传头像和原教练数据。
