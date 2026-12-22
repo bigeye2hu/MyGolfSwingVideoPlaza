@@ -8,8 +8,9 @@
   const noticeLabels = {pending:'等待发送', sending:'发送中', sent:'已发送', failed:'发送失败', unknown:'送达待核对', none:'无需通知', skipped:'无需通知'};
   const states = {waiting:'等待启动', running:'执行中', settled:'已结算', not_run:'今日未运行'};
   const sum = counts => kinds.reduce((n, [key]) => n + Number(counts?.[key] || 0), 0);
-  const goalReached = day => !!day?.didRun && (day.shortfall === 0 ||
-    (sum(day.goal) > 0 && kinds.every(([key]) => (day.completed?.[key] || 0) >= (day.goal[key] || 0))));
+  const targetCounts = day => day?.targetCompleted || day?.completed;
+  const goalReached = day => !!day?.didRun && (Number.isInteger(day.shortfall) ? day.shortfall===0 :
+    (sum(day.goal) > 0 && kinds.every(([key]) => (targetCounts(day)?.[key] || 0) >= (day.goal[key] || 0))));
   const beijing = date => new Date(date).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai', hour12:false});
   const timeLabel = date => date&&Number.isFinite(new Date(date).getTime())?beijing(date):'—';
   const pendingKey = 'huibei.extraPlan.pendingRun.v1';
@@ -47,11 +48,14 @@
 
   function platformTable(totals, caption) {
     const cards = kinds.map(([key,name])=>{
-      const goal=totals.goal?.[key],done=totals.completed?.[key],pct=goal>0&&Number.isFinite(done)?Math.min(100,Math.max(0,Math.round(done/goal*100))):0;
+      const publicationTarget=key==='youtube'&&totals.youtubePublicationTarget===true;
+      const goal=totals.goal?.[key],done=targetCounts(totals)?.[key],pct=goal>0&&Number.isFinite(done)?Math.min(100,Math.max(0,Math.round(done/goal*100))):0;
+      const stalled=totals.stalled?.[key]||0,processing=Number.isFinite(totals.inFlight?.[key])?Math.max(0,totals.inFlight[key]-stalled):'—';
+      const metrics=[[publicationTarget?'发布目标':'目标',goal??'—'],['处理中',processing],['已验素材',totals.completed?.[key]??'—'],['已发布',totals.published?.[key]??'—']];
       return '<div class="daily-platform"><div class="daily-platform-head"><strong><span class="daily-platform-dot '+key+'"></span>'+name+'</strong><span>'+escape(goal===0?'未安排':goal==null?'未启动':pct+'%')+'</span></div>'+
-        '<div class="daily-progress" role="progressbar" aria-label="'+name+' 素材完成率" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+pct+'%"></span></div>'+
-        '<div class="daily-metrics">'+[['goal','目标'],['inFlight','处理中'],['completed','已验素材'],['published','交付时已发布']].map(([field,label])=>'<div><span>'+label+'</span><strong>'+escape(totals[field]?.[key]??'—')+'</strong></div>').join('')+'</div>'+
-        (key==='youtube'?'<small class="daily-catalog-count">目录选入 '+escape(totals.catalogSelected??'—')+' 条</small>':'')+'</div>';
+        '<div class="daily-progress" role="progressbar" aria-label="'+name+(publicationTarget?' 发布完成率':' 素材完成率')+'" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+pct+'%"></span></div>'+
+        '<div class="daily-metrics">'+metrics.map(([label,value])=>'<div><span>'+label+'</span><strong>'+escape(value)+'</strong></div>').join('')+'</div>'+
+        (key==='youtube'?'<small class="daily-catalog-count">候选来源 '+escape(totals.catalogSelected??'—')+' 条'+(stalled?' · 上传超时 '+stalled+' 条':'')+'</small>':'')+'</div>';
     }).join('');
     const legacyCount = totals.legacySubstitutionCount;
     const legacyNote = Number.isInteger(legacyCount) && legacyCount > 0 ?
@@ -62,8 +66,8 @@
   function manualSummary(batch) {
     if (!batch || batch.state==='running') return '';
     const status = {running:sum(batch.inFlight) ? '处理中' : '等待分配 / 领取',
-      completed:'素材目标达成',exhausted:batch.catalogSelected ? '可处理作品不足，批次已结束' : '候选不足，批次已结束'}[batch.state] || batch.state;
-    return '<details data-daily="manual" class="daily-manual"><summary>'+(batch.runMode==='extra'?'历史额外批次':'历史独立批次')+' · '+escape(timeLabel(batch.startedAt))+' · '+escape(status)+' · 已验 '+sum(batch.completed)+' / '+sum(batch.goal)+'</summary><p>实际启动 '+
+      completed:batch.youtubePublicationTarget?'目标达成':'素材目标达成',exhausted:batch.catalogSelected ? '可处理作品不足，批次已结束' : '候选不足，批次已结束'}[batch.state] || batch.state;
+    return '<details data-daily="manual" class="daily-manual"><summary>'+(batch.runMode==='extra'?'历史额外批次':'历史独立批次')+' · '+escape(timeLabel(batch.startedAt))+' · '+escape(status)+' · '+(batch.youtubePublicationTarget?'目标进度 ':'已验 ')+sum(targetCounts(batch))+' / '+sum(batch.goal)+'</summary><p>实际启动 '+
       escape(timeLabel(batch.startedAt)) + (batch.endedAt?' · 结束 '+escape(timeLabel(batch.endedAt)):'')+'</p>'+ platformTable(batch, '独立批次进度') +
       (['running','exhausted'].includes(batch.state) && batch.reason ? '<p>' + escape(batch.reason) + '</p>' : '') + '</details>';
   }
@@ -77,7 +81,7 @@
     }
     if(item.mediaState==='failed')return warn('素材检查失败','素材检查未通过，需查看对应视频任务。');
     if(item.phase==='checking')return neutral('已入库，检查中','等待素材校验及分类结果。');
-    if(item.phase==='uploading')return neutral('已取得上传许可','等待 Windows 完成上传及云端入库回执。');
+    if(item.phase==='uploading')return item.uploadStalled?warn('上传超时，无入库回执','原任务保留，其他候选可以补位；不代表已上传。'):neutral('等待上传回执','已分配上传任务，尚未收到腾讯云入库回执。');
     if(item.phase==='reserved')return neutral('已领取',item.platform==='youtube'?'等待下载、校验或上传回执。':'抖音任务已领取，等待素材处理结果。');
     if(item.taskState==='awaiting_rights')return automatic?neutral('仅目录收录','来源已登记；暂无适用的素材接入范围，不计入已验素材。'):warn('未进入下载队列','尚未匹配该作品的素材下载范围；仅登记了来源，不是内容待审核。');
     if(item.taskState==='binding_unavailable')return warn('频道配置待核对','该作品的频道绑定可能已变更或失效。');
@@ -109,15 +113,19 @@
     const {settings, day, windowsOnline} = response;
     const active = day || {};
     const goal = active.goal ? sum(active.goal) : settings.douyinCount + settings.youtubeCount;
-    const confirmed = active.didRun && Number.isInteger(active.shortfall) ? Math.max(0, goal - active.shortfall) : sum(active.completed);
+    const confirmed = active.didRun && Number.isInteger(active.shortfall) ? Math.max(0, goal - active.shortfall) : sum(targetCounts(active));
+    const publicationTarget=active.youtubePublicationTarget===true&&active.goal?.youtube>0;
+    const progressLabel=publicationTarget?(active.goal.douyin>0?'今日目标进度':'今日 YouTube 已发布'):'今日已验素材';
+    const progressNote=publicationTarget?(active.goal.douyin>0?'抖音验收 · YouTube 发布':'已验素材 '+(active.completed?.youtube||0)+' 条'):'不等于 App 已发布';
     let status = !settings.revision ? '待启用' : !settings.enabled ? '已暂停' :
-      active.state === 'running' && goalReached(active) ? '今日素材目标已达成' : states[active.state] || '等待启动';
-    if(settings.enabled&&active.state==='running'&&!goalReached(active)&&!sum(active.inFlight)&&response.itemsStatus==='available'){
+      active.state === 'running' && goalReached(active) ? '今日目标已达成' : states[active.state] || '等待启动';
+    if(settings.enabled&&active.state==='running'&&!goalReached(active)&&sum(active.inFlight)===sum(active.stalled)&&response.itemsStatus==='available'){
       const waiting=(active.items||[]).filter(i=>i.phase==='selected'&&i.taskState==='awaiting_rights');
       const ready=(active.items||[]).some(i=>i.phase==='selected'&&i.taskState==='authorized');
       if(waiting.length&&!ready)status=response.automaticCatalogDiscovery?'暂无可交付作品':'等待素材范围确认';
       else if(response.discoveryReport?.runId===active.date&&response.discoveryReport.state==='scanning')status='目录扫描中';
       else if(ready)status='等待采集机领取';
+      else if(sum(active.stalled))status='上传超时，等待补位';
     }
     const directory=response.discoveryOwner;
     const receipt=response.discoveryReport;
@@ -133,8 +141,8 @@
       (response.windowsSupportsLinuxDiscovery===true?'版本已兼容 Linux 目录':response.windowsSupportsLinuxDiscovery===false?'采集软件需更新后切换 Linux':'等待兼容版本回执')+'</small>':'';
     const extra=response.manualRun?.state==='running'?'<div class="daily-extra-active">'+platformTable(response.manualRun,'额外批次进度（独立于每日计划）')+batchDetails(response.manualRun,response,true)+'</div>':'';
     return extra+'<div class="daily-overview"><div><span>今日计划状态</span><strong>'+escape(status)+'</strong><small>实际启动 '+escape(timeLabel(active.startedAt))+'</small><small>计划时间 '+escape(settings.startTime||'—')+'（北京时间）</small></div>'+
-      '<div><span>今日已验素材</span><strong>' + confirmed + ' / ' + escape(goal) + '</strong><small>不等于 App 已发布</small></div>'+
-      '<div><span>YouTube 目录</span><strong class="'+(directory==='linux'&&recent&&receipt?.state!=='failed'?'good':'neutral')+'">'+escape(directoryStatus)+'</strong>'+
+      '<div><span>'+progressLabel+'</span><strong>' + confirmed + ' / ' + escape(goal) + '</strong><small>'+escape(progressNote)+'</small></div>'+
+      '<div><span>YouTube 来源发现</span><strong class="'+(directory==='linux'&&recent&&receipt?.state!=='failed'?'good':'neutral')+'">'+escape(directoryStatus)+'</strong>'+
       (receipt?.seenAt?'<small>最近回执 '+escape(beijing(receipt.seenAt))+'</small>':'<small>以云端实际配置为准</small>')+'</div>'+
       '<div><span>Windows 下载 / 上传</span><strong class="'+windowsColor+'">'+escape(windowsStatus)+'</strong>'+
       (response.latestHeartbeatAt ? '<small>最近联系 ' + escape(beijing(response.latestHeartbeatAt)) + '</small>' : '<small>尚无联系记录</small>') + compatibility + '</div></div>' +
@@ -315,7 +323,7 @@
     }
     rows.sort((a,b)=>a.platform.localeCompare(b.platform)||String(a.coach.name||a.coach.id).localeCompare(String(b.coach.name||b.coach.id),'zh-CN'));
     root.innerHTML='<div class="daily-channel-filters"><select aria-label="频道平台" data-channels="platform"><option value="">全部平台</option><option value="douyin">抖音</option><option value="youtube">YouTube</option></select><input type="search" data-channels="query" placeholder="搜索教练 / 频道" aria-label="搜索频道"><button type="button" data-channels="refresh">刷新频道</button></div>'+
-      '<div class="daily-channel-scroll"><table class="daily-table daily-channel-table"><thead><tr><th>作者</th><th>平台</th><th>跟踪配置</th><th>目录任务</th><th>操作</th></tr></thead><tbody data-channels="rows"></tbody></table></div><div class="daily-channel-pagination"><button type="button" data-channels="prev">上一页</button><span data-channels="count"></span><button type="button" data-channels="next">下一页</button></div>';
+      '<div class="daily-channel-scroll"><table class="daily-table daily-channel-table"><thead><tr><th>作者</th><th>平台</th><th>跟踪配置</th><th>已发现来源</th><th>操作</th></tr></thead><tbody data-channels="rows"></tbody></table></div><div class="daily-channel-pagination"><button type="button" data-channels="prev">上一页</button><span data-channels="count"></span><button type="button" data-channels="next">下一页</button></div>';
     const part=key=>root.querySelector('[data-channels="'+key+'"]');
     const body=part('rows'),active=()=>body.isConnected;
     const cache=new Map(),pageSize=10;

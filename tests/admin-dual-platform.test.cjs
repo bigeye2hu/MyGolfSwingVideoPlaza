@@ -74,7 +74,7 @@ domTest('daily plan uses old and new receipt schemas without inventing a publica
   assert.match(root.textContent,/未返回 Linux 启用状态/);
   assert.match(root.textContent,/未就绪/);
   assert.match(root.textContent,/不代表发布数为零/);
-  assert.match(root.textContent,/目录选入 1 条/);
+  assert.match(root.textContent,/候选来源 1 条/);
   response.discoveryOwner='linux';
   response.discoveryReport={state:'selected',seenAt:Date.now()};
   response.windowsSupportsLinuxDiscovery=false;
@@ -84,6 +84,24 @@ domTest('daily plan uses old and new receipt schemas without inventing a publica
   assert.match(root.textContent,/采集软件需更新后切换 Linux/);
   assert.doesNotMatch(root.textContent,/不代表发布数为零/);
   assert.deepEqual(reads,['GetDailyPlan','GetDailyPlan']);
+});
+
+domTest('YouTube publication target stays incomplete even after the material quota is verified',async t=>{
+  const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,root=w.document.querySelector('#daily');
+  w.eval(source('daily-automation.js'));
+  const response={settings:{revision:1,enabled:true,douyinCount:0,youtubeCount:2,startTime:'09:00'},
+    itemsStatus:'available',windowsOnline:true,
+    day:{date:'2026-12-22',didRun:true,state:'running',youtubePublicationTarget:true,
+      goal:{douyin:0,youtube:2},targetCompleted:{douyin:0,youtube:0},completed:{douyin:0,youtube:2},
+      published:{douyin:0,youtube:0},inFlight:{douyin:0,youtube:1},stalled:{douyin:0,youtube:1},shortfall:2,catalogSelected:3,
+      items:[{platform:'youtube',source:'Fixture0003',phase:'uploading',uploadStalled:true,taskState:'authorized'}]}};
+  await w.huibeiDailyAutomation.mount(root,async()=>response);
+  assert.match(root.querySelector('.daily-overview').textContent,/今日 YouTube 已发布0 \/ 2已验素材 2 条/);
+  assert.equal(root.querySelector('[aria-label="YouTube 发布完成率"]').getAttribute('aria-valuenow'),'0');
+  assert.match(root.textContent,/上传超时，无入库回执/);
+  assert.doesNotMatch(root.textContent,/今日目标已达成/);
 });
 
 domTest('current batch distinguishes actual start, blocked sources and older independent history',async t=>{
