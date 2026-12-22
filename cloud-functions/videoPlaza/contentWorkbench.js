@@ -41,7 +41,7 @@ const qualityValue=review=>{const value=review?.qualityScore;return (typeof valu
 function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', uploadSignature, mediaInfo, youtubeOrgId = '',sendShortfall,requireManagedYouTube=false,uploadAvatar,linuxDiscoveryKey='',automaticCatalogDiscovery=false,independentImmediateRun=false } = {}) {
     youtubeOrgId=typeof youtubeOrgId==='string' && youtubeOrgId.length<=160 ? youtubeOrgId.trim() : '';
     const learning=createClassificationLearning(db,{now,audit});
-    const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube,linuxDiscovery:!!linuxDiscoveryKey,searchScopes:tx=>youtubeChannels.searchScopes(tx),
+    const daily=createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube,linuxDiscovery:!!linuxDiscoveryKey,youtubePublicationTarget:automaticCatalogDiscovery,searchScopes:tx=>youtubeChannels.searchScopes(tx),
         revokedSources:(tx,ids,configs)=>youtubeChannels.revokedSources(tx,ids,configs)});
     const youtubeChannels=createYouTubeChannels(db,{orgId:youtubeOrgId,now,authorizedTransaction,uploadAvatar,discoverLinkedChannels:requireManagedYouTube,
         catalogDemand:daily.catalogDemand,existingSource:existingYoutubeSource,linuxDiscovery:!!linuxDiscoveryKey,automaticCatalogDiscovery});
@@ -469,7 +469,8 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                     const {platform,source,phase}=row;
                     const item={platform,source,title,phase,taskState:t?.state||t?.status||'',
                         videoId:row.videoId||t?.videoId||t?.resultVideoId||'',updatedAt:t?.updatedAt||row.updatedAt||row.reservedAt||null,
-                        publishedAtDelivery:typeof row.published==='boolean'?row.published:null};
+                        publishedAtDelivery:typeof row.published==='boolean'?row.published:null,
+                        ...(phase==='uploading'?{uploadRequestedAt:row.uploadRequestedAt||null,uploadStalled:row.uploadStalled===true}:{})};
                     if(platform==='douyin'){
                         item.taskStage=clean(t?.stage,80);
                         if(t?.publicationIssue)item.publicationIssue=clean(t.publicationIssue,200);

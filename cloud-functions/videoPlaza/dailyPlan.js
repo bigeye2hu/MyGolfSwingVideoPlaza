@@ -7,6 +7,7 @@ const STATE = 'plaza_content_state';
 const defaults = {enabled:false,total:10,youtubePercent:40,startTime:'09:00',revision:0};
 const onlineWindow = 12 * 60 * 1000;
 const channelRescanInterval = 5 * 60 * 1000;
+const uploadTimeout = 60 * 60 * 1000;
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0,40);
 const slotKey = (platform,source) => hash(platform+':'+source);
 const failure = (code,message) => Object.assign(new Error(message),{code});
@@ -51,7 +52,8 @@ function remainingByPlatform(day,used,includePending) {
     const remainder={douyin:Math.max(0,day.goal.douyin-used.douyin),youtube:Math.max(0,day.goal.youtube-used.youtube)};
     const historical=zero();
     for(const slot of Object.values(day.slots||{}))
-        if(slot.legacySubstitution && (includePending||slot.phase==='verified'))historical[slot.platform]++;
+        if(slot.legacySubstitution && (includePending||slot.phase==='verified') &&
+            !(day.youtubePublicationTarget && slot.platform==='youtube' && slot.phase==='verified' && slot.published!==true))historical[slot.platform]++;
     for(const platform of platforms){
         const other=platform==='douyin'?'youtube':'douyin';
         const credit=Math.min(historical[other],Math.max(0,used[other]-day.goal[other]));
@@ -59,39 +61,63 @@ function remainingByPlatform(day,used,includePending) {
     }
     return remainder;
 }
-function view(day) {
-    const completed=zero(),inFlight=zero(),published=zero();
+function uploadStalled(day,item,at) {
+    const since=item.uploadRequestedAt||item.reservedAt;
+    return !!day.youtubePublicationTarget && item.platform==='youtube' && item.phase==='uploading' &&
+        Number.isFinite(since) && at-since>=uploadTimeout;
+}
+function view(day,at=Date.now()) {
+    const completed=zero(),inFlight=zero(),published=zero(),stalled=zero();
+    let youtubePublished=0;
     for(const item of Object.values(day.slots||{})) {
         if(item.phase==='verified'){
             completed[item.platform]++;
+            if(item.platform==='youtube' && item.published===true)youtubePublished++;
             if(typeof item.published!=='boolean')published[item.platform]=null;
             else if(item.published && published[item.platform]!==null)published[item.platform]++;
         }
-        else inFlight[item.platform]++;
+        else if(item.phase!=='released') {
+            inFlight[item.platform]++;
+            if(uploadStalled(day,item,at))stalled.youtube++;
+        }
     }
     const {slots,scannedCoaches,catalogSelections,catalogReadySelections,catalogReadyAt,catalogGrantCheckKey,deliveryHash,...rest}=day;
-    const missing=remainingByPlatform(day,completed,false);
+    const targetCompleted={...completed,...(day.youtubePublicationTarget?{youtube:youtubePublished}:{})};
+    const missing=remainingByPlatform(day,targetCompleted,false);
     const shortfall=day.countMode==='platform'?missing.douyin+missing.youtube:
-        Math.max(0,day.goal.douyin+day.goal.youtube-completed.douyin-completed.youtube);
+        Math.max(0,day.goal.douyin+day.goal.youtube-targetCompleted.douyin-targetCompleted.youtube);
     const historical=Object.values(day.slots||{}).filter(slot=>slot.legacySubstitution).length;
-    return {...rest,completed,inFlight,published,shortfall,catalogSelected:catalogSelections?.length||0,...(historical?{legacySubstitutionCount:historical}:{})};
+    return {...rest,completed,inFlight,published,targetCompleted,stalled,shortfall,catalogSelected:catalogSelections?.length||0,...(historical?{legacySubstitutionCount:historical}:{})};
 }
-function itemRefs(day) {
+function activeUsed(snapshot) {
+    return Object.fromEntries(platforms.map(p=>[p,snapshot.targetCompleted[p]+snapshot.inFlight[p]-snapshot.stalled[p]]));
+}
+function remainingCapacity(day,snapshot) {
+    const remaining=remainingByPlatform(day,activeUsed(snapshot),true);
+    if(day.youtubePublicationTarget)remaining.youtube=Math.min(remaining.youtube,Math.max(0,
+        3*day.goal.youtube-snapshot.completed.youtube-snapshot.inFlight.youtube-(day.releasedYoutubeAttempts||0)));
+    return remaining;
+}
+function itemRefs(day,at) {
     const rows=new Map((day.catalogSelections||[]).map(source=>['youtube:'+source,{platform:'youtube',source,phase:'selected'}]));
-    for(const {platform,source,phase,videoId,published,reservedAt,updatedAt} of Object.values(day.slots||{})){
+    for(const slot of Object.values(day.slots||{})){
+        const {platform,source,phase,videoId,published,reservedAt,updatedAt,uploadRequestedAt}=slot;
         if(!platforms.includes(platform)||!source)continue;
-        rows.set(platform+':'+source,{platform,source,phase,videoId,published,reservedAt,updatedAt});
+        rows.set(platform+':'+source,{platform,source,phase,videoId,published,reservedAt,updatedAt,
+            ...(phase==='uploading'?{uploadRequestedAt:uploadRequestedAt||reservedAt,uploadStalled:uploadStalled(day,slot,at)}:{})});
     }
     return [...rows.values()];
 }
-function balance(day,online,heartbeat) {
-    const {completed,inFlight}=view(day);
-    const used={douyin:completed.douyin+inFlight.douyin,youtube:completed.youtube+inFlight.youtube};
-    const remaining=remainingByPlatform(day,used,true);
+function balance(day,online,heartbeat,at=Date.now()) {
+    const snapshot=view(day,at),used=activeUsed(snapshot);
+    const remaining=remainingCapacity(day,snapshot);
     for(const p of platforms){
         day.allocated[p]=used[p]+remaining[p];
     }
     const notes=[];
+    if(snapshot.stalled.youtube)notes.push('YouTube 有 '+snapshot.stalled.youtube+' 条上传超时未收到入库回执，已保留原任务并允许其他作品补位');
+    if(day.youtubePublicationTarget && snapshot.targetCompleted.youtube<day.goal.youtube && !remaining.youtube &&
+        used.youtube<day.goal.youtube)notes.push('YouTube 已达到本批次尝试上限');
     if(day.allocated.youtube>used.youtube){
         if(!online)notes.push('YouTube 等待 Windows 采集机上线');
         else if(day.catalogReadySelections?.some(id=>!day.slots[slotKey('youtube',id)]))notes.push('YouTube 已有入队作品，等待采集机领取');
@@ -103,18 +129,23 @@ function balance(day,online,heartbeat) {
     day.reason=notes.join('。');
     return used;
 }
-function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=false,linuxDiscovery=false,searchScopes,revokedSources}) {
+function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=false,linuxDiscovery=false,searchScopes,revokedSources,youtubePublicationTarget=false}) {
     const ref=(tx,id)=>tx.collection(STATE).doc(id);
     const read=async(tx,id)=>{
         const record=await optional(ref(tx,id));
         if(!record)return null;
         const {_id,...fields}=record;
-        return ['daily_plan','manual_run'].includes(fields.recordType)?adoptCounts(fields):fields;
+        if(['daily_plan','manual_run'].includes(fields.recordType)){
+            if(youtubePublicationTarget && ['waiting','running'].includes(fields.state) &&
+                (fields.recordType==='manual_run'||fields.date===dateAt(now())))fields.youtubePublicationTarget=true;
+            return adoptCounts(fields);
+        }
+        return fields;
     };
     const put=(tx,id,row)=>ref(tx,id).set(row);
     const dailyId=date=>'daily_'+date;
     const newDay=(date,settings)=>({recordType:'daily_plan',date,state:'waiting',countMode:'platform',trigger:'',goal:goalOf(settings),allocated:goalOf(settings),
-        reason:'',slots:{},notice:'',scannedCoaches:{},douyinExhausted:false});
+        reason:'',slots:{},notice:'',scannedCoaches:{},douyinExhausted:false,...(youtubePublicationTarget?{youtubePublicationTarget:true}:{})});
     async function context(tx,date=dateAt(now())) {
         const raw=await read(tx,'daily_settings')||defaults;
         const legacyEnabled=hasCounts(raw)||(await optional(tx.collection('plaza_auto_fill').doc('config')))?.enabled!==false;
@@ -169,9 +200,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             const runId=run.runId||run.date;
             const waitingForRescan=!!run.catalogExhaustedAt && (isManualRun(runId)||now()-run.catalogExhaustedAt<channelRescanInterval);
             if(waitingForRescan&&!scoped)continue;
-            const {completed,inFlight}=view(run);
-            const used=Object.fromEntries(platforms.map(p=>[p,completed[p]+inFlight[p]]));
-            const need=remainingByPlatform(run,used,true).youtube;
+            const need=remainingCapacity(run,view(run,now())).youtube;
             const selected=run.catalogSelections||[];
             const unreserved=selected.filter(id=>!run.slots[slotKey('youtube',id)]).length;
             // Previously selected licensed titles also appear in available capacity.
@@ -231,7 +260,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         for(const run of ordered){
             if(run?.state!=='running')continue;
             if(!await allowsDouyin(tx,run))continue;
-            const used=balance(run,online,heartbeat);
+            const used=balance(run,online,heartbeat,now());
             if(run.allocated.douyin>used.douyin)return {managed:true,id:run.runId||run.date};
         }
         return {managed:true};
@@ -262,7 +291,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 const runId='manual_'+randomBytes(16).toString('hex');
                 run={...newDay(day.date,batchSettings),recordType:'manual_run',runId,state:'running',trigger:'manual',
                     startedAt:now(),windowsUnavailableAtStart:!online,total:batchSettings.total,...(independent?{runMode:'extra'}:{})};
-                balance(run,online,heartbeat);
+                balance(run,online,heartbeat,now());
                 await put(tx,runId,run);
                 await put(tx,'latest_manual_run',{runId});
             }
@@ -280,14 +309,13 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         await reconcileGrants(tx,day);
         if(!online)for(const [k,item] of Object.entries(day.slots))
             if(item.platform==='youtube' && item.phase==='reserved')delete day.slots[k];
-        balance(day,online,heartbeat);
+        balance(day,online,heartbeat,now());
         const ctx={day,settings:{enabled:true,total:day.total},heartbeat,online};
         if(mutate)ctx.result=await mutate(ctx);
-        balance(day,online,heartbeat);
-        const {shortfall,inFlight}=view(day);
+        balance(day,online,heartbeat,now());
+        const {shortfall,inFlight,stalled,targetCompleted:done}=view(day,now());
         if(!shortfall)day.state='completed';
-        else if(checkExhaustion && !inFlight.douyin && !inFlight.youtube){
-            const done=view(day).completed;
+        else if(checkExhaustion && !inFlight.douyin && inFlight.youtube===stalled.youtube){
             const noDouyin=done.douyin>=day.allocated.douyin||day.douyinExhausted;
             let catalogChecked=!heartbeat.supportsCatalogSampling || day.catalogExhaustedAt ||
                 (day.catalogSelections||[]).length>=day.goal.youtube;
@@ -325,9 +353,9 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                     if(s.platform==='youtube'&&s.phase==='reserved')delete day.slots[key];
             }
             if(day.state==='running'){
-                balance(day,online,heartbeat);
+                balance(day,online,heartbeat,now());
                 if(mutate)ctx.result=await mutate(ctx);
-                balance(day,online,heartbeat);
+                balance(day,online,heartbeat,now());
             }
         } else if(stored) {
             const active=day.state==='running'||settings.enabled;
@@ -340,8 +368,8 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
     async function status(execution,includeItems=false) {
         const {day,stored,settings,online,heartbeat}=await context(db);
         const runWindowClosed=now()>=closeAt(day.date);
-        if(day.state==='running'&&!runWindowClosed)balance(day,online,heartbeat);
-        const today=view(day);
+        if(day.state==='running'&&!runWindowClosed)balance(day,online,heartbeat,now());
+        const today=view(day,now());
         today.didRun=!!day.startedAt;
         today.runWindowClosed=runWindowClosed;
         if(!today.didRun&&day.state!=='settled'){
@@ -359,12 +387,12 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         if(execution){
             const target=execution.kind==='manual'?manual:await read(db,dailyId(execution.runId));
             if(!target)throw failure('RUN_NOT_FOUND','没有找到此次执行记录，请刷新状态');
-            receipt={execution:{...execution,run:{...view(target),didRun:!!target.startedAt}}};
+            receipt={execution:{...execution,run:{...view(target,now()),didRun:!!target.startedAt}}};
         }
         const freshHeartbeat=Number.isFinite(heartbeat.seenAt)&&now()>=heartbeat.seenAt&&now()-heartbeat.seenAt<=onlineWindow;
         return {success:true,...receipt,settings:{...settings,douyinEnabled:legacy?.enabled!==false},runWindowClosed,windowsOnline:online,latestHeartbeatAt:heartbeat.seenAt||null,
-            windowsSupportsLinuxDiscovery:freshHeartbeat?heartbeat.supportsLinuxDiscovery===true:null,day:includeItems?{...today,itemRefs:itemRefs(day)}:today,
-            manualRun:manual?{...view(manual),...(includeItems?{itemRefs:itemRefs(manual)}:{})}:null,
+            windowsSupportsLinuxDiscovery:freshHeartbeat?heartbeat.supportsLinuxDiscovery===true:null,day:includeItems?{...today,itemRefs:itemRefs(day,now())}:today,
+            manualRun:manual?{...view(manual,now()),...(includeItems?{itemRefs:itemRefs(manual,now())}:{})}:null,
             discoveryOwner:linuxDiscovery?'linux':'windows',discoveryReport:linuxDiscovery?await read(db,'linux_catalog_status'):null,
             recentDays:recent.filter(r=>r?.state==='settled').slice(0,7).map(view)};
     }
@@ -389,7 +417,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         } else if(day&&day.state!=='settled'&&now()<closeAt(date)){
             day.goal=goalOf(settings);
             const h=await read(tx,'daily_windows')||{};
-            if(day.state==='running')balance(day,h.ready===true&&now()-h.seenAt<=onlineWindow,h);
+            if(day.state==='running')balance(day,h.ready===true&&now()-h.seenAt<=onlineWindow,h,now());
             await put(tx,dailyId(date),day);
         }
     }
@@ -423,18 +451,18 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const manual=await latestManual(tx);
         const managed=settings.revision>0||(platform==='youtube'&&requireManagedYouTube);
         const grant=(permitted,runId)=>({dailyManaged:managed,permitted:!managed||permitted,day:runId});
-        const liveSlot=item=>item && (platform!=='youtube'||item.phase!=='reserved'||online);
+        const liveSlot=item=>item && item.phase!=='released' && (platform!=='youtube'||item.phase!=='reserved'||online);
         if(manual?.state==='running' && liveSlot(manual.slots[k]))return grant(true,manual.runId);
         if(day.state==='running' && now()<closeAt(day.date) && liveSlot(day.slots[k]))return grant(true,day.date);
         const admit=async({day,settings,online,heartbeat})=>{
-            if(day.slots[k])return true;
+            if(day.slots[k])return day.slots[k].phase!=='released';
             if(!settings.enabled||day.state!=='running'||platform==='youtube'&&!online)return false;
             if(platform==='douyin'&&!await allowsDouyin(tx,day))return false;
             if(platform==='youtube' && heartbeat.scanned){
                 const pending=Object.values(day.slots).filter(s=>s.platform===platform && ['reserved','uploading'].includes(s.phase)).length;
                 if(pending>=heartbeat.available)return false;
             }
-            const used=balance(day,online,heartbeat);
+            const used=balance(day,online,heartbeat,now());
             if(used[platform]>=day.allocated[platform])return false;
             day.slots[k]={platform,source,phase:'reserved',reservedAt:now()};
             return true;
@@ -478,6 +506,8 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const mark=({day})=>{
             const item=day.slots[slotKey('youtube',id)];
             if(!item||!['reserved','uploading'].includes(item.phase))return false;
+            if(uploadStalled(day,item,now()) && !remainingByPlatform(day,activeUsed(view(day,now())),true).youtube)return false;
+            item.uploadRequestedAt=item.uploadRequestedAt||(item.phase==='uploading'?item.reservedAt:now())||now();
             item.phase='uploading';return true;
         };
         const {day,result}=manual?.state==='running' && manual.slots[slotKey('youtube',id)]
@@ -507,11 +537,24 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         if(!date)return;
         const mark=({day})=>{
             const k=slotKey(platform,source),item=day.slots[k];
-            if(!item||item.phase==='verified')return;
-            if(phase==='released')delete day.slots[k];
+            if(!item||['verified','released'].includes(item.phase))return;
+            if(phase==='released'){
+                if(day.youtubePublicationTarget && platform==='youtube'){
+                    day.releasedYoutubeAttempts=(day.releasedYoutubeAttempts||0)+1;
+                    item.phase='released';item.updatedAt=now();item.published=false;
+                }else delete day.slots[k];
+            }
             else {item.phase=phase;item.videoId=videoId||'';item.updatedAt=now();if(phase==='verified' && typeof published==='boolean')item.published=published;}
         };
-        if(isManualRun(date))await changeManual(tx,date,mark);
+        if(isManualRun(date)){
+            const day=await read(tx,date);
+            if(day?.state==='running')await changeManual(tx,date,mark);
+            // A timed-out upload may finish after a replacement satisfies the
+            // target. Keep its receipt linked to the original independent run.
+            else if(day?.youtubePublicationTarget){
+                mark({day});await put(tx,date,day);
+            }
+        }
         else await change(tx,{date,mutate:mark});
     }
     async function notify(date) {
