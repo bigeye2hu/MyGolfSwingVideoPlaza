@@ -15,6 +15,8 @@
 
 正式入口：[视频广场后台](https://www.mygolfai.com.cn/plaza/index.html) · [内容工作台](https://www.mygolfai.com.cn/plaza/content-workbench.html#library)。
 
+最新统一验收节点：[2026-12-22 双平台自动化验收](docs/checkpoints/2026-12-22-video-plaza-e2e.md)。该快照将已核对的云端、Linux、Windows 与管理页代码汇总，后续改动从该节点分支继续，不从单独的旧管理页或采集程序工作副本覆盖。
+
 ## 如何协作
 
 - 修改后台或采集流程，先从本仓库最新 `main` 建分支。云端规则只维护一次，各平台复用；不要在 App 仓库或某台电脑另建一套发布判断。

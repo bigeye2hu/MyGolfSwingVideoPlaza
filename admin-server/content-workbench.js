@@ -541,13 +541,13 @@
   }
   async function renderAutomation(version) {
     if (!advanced() || version !== state.routeVersion) return;
-    const partners = coaches().filter(coach => youtubeChannelUrl(coach.externalLinks));
-    $('#page-content').innerHTML = pageHead('采集自动化', '按每日目标安排抖音和 YouTube 任务。') +
+    $('#page-content').innerHTML = pageHead('采集自动化', '') +
       '<div id="daily-plan-staff"></div>' +
-      `<section class="daily-channels"><h3>YouTube 频道与任务</h3>
-        ${partners.length ? partners.map(coach => `<div class="daily-channel"><span>${escape(coach.name || coach.id)}</span>${youtubeConfigControl(coach, '采集设置与任务')}</div>`).join('') : '<p>请在作者资料中登记想要跟踪的 YouTube 频道。</p>'}
+      `<section class="daily-channels"><h3>平台频道与采集任务</h3><div id="daily-channels-staff"></div>
         <a class="button-link" href="#authors">管理作者与频道</a>
         <a class="button-link" href="#diagnostics">查看处理任务</a></section>`;
+    window.huibeiDailyAutomation.mountChannels($('#daily-channels-staff'),coaches(),api,({coach,platform})=>
+      platform==='youtube'?button('youtube-config','设置 / 任务',`data-id="${attr(coach.id)}"`):'<a class="button-link" href="#authors">配置</a>');
     await window.huibeiDailyAutomation.mount($('#daily-plan-staff'), api);
   }
   async function retryTask(id, element) {
@@ -573,28 +573,17 @@
         const url = new URL(link.url);
         if (url.protocol !== 'https:' || url.username || url.password || url.port ||
             !['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(url.hostname)) continue;
-        if (!window.huibeiYouTubeChannel.parse(link.url) &&
-            !/^\/(?:c|user)\/[\w.-]+(?:\/(?:shorts|videos|featured|streams|playlists))?\/?$/.test(url.pathname)) continue;
+        if (!/^\/(?:@[^/]+|(?:channel|c|user)\/[^/]+)(?:\/(?:shorts|videos|featured|streams|playlists))?\/?$/.test(url.pathname)) continue;
         return url.origin + url.pathname;
       } catch (_) { /* Ignore incomplete links in older coach profiles. */ }
     }
     return '';
   }
-  function youtubeChannel(author) {
-    const link = asArray(author.externalLinks).find(item => item.platform === 'youtube' && item.url);
-    return window.huibeiYouTubeChannel.parse(link?.url);
-  }
-  function youtubeConfigControl(author,label) {
-    const channel = youtubeChannel(author);
-    if (!channel) return '<span class="hint">请编辑作者资料，填写 @账号或固定频道 ID。</span>';
-    if (!channel.id) return `<span class="hint">${escape(channel.handle)} · ${window.huibeiYouTubeChannel.pending}</span>`;
-    return button('youtube-config',label,`data-id="${attr(author.id)}"`);
-  }
   function youtubeAuthorActions(author) {
     const url = youtubeChannelUrl(author.externalLinks);
     if (!url) return '';
     const channel = `<a class="button-link" href="${attr(url)}" target="_blank" rel="noopener noreferrer">YouTube 频道</a>`;
-    return channel + (advanced() ? youtubeConfigControl(author, 'YouTube 采集设置') : '');
+    return channel + (advanced() ? button('youtube-config', 'YouTube 采集设置', `data-id="${attr(author.id)}"`) : '');
   }
   function youtubeSelectionId(value, kind) {
     const input = value.trim(), isId = id => /^[A-Za-z0-9_-]{11}$/.test(id || '');
@@ -615,7 +604,7 @@
   async function openYouTubeConfig(coachId) {
     if (!advanced()) return;
     const author = (state.authors || []).find(row => row.id === coachId) || coaches().find(row => row.id === coachId);
-    if (!author || !youtubeChannel(author)?.id) return;
+    if (!author || !youtubeChannelUrl(author.externalLinks)) return;
     const dialog = $('#form-dialog');
     $('#form-dialog-title').textContent = (author.name || coachId) + ' · YouTube 采集';
     $('#form-dialog-content').innerHTML = '<div id="youtube-panel" class="form-stack"></div>';
@@ -634,14 +623,17 @@
     }
     if (!active()) return;
     let config = initial.config, taskRequest = 0, taskPage = 1;
+    const automatic = config.automaticCatalogDiscovery === true;
+    let materialChanged=false;
     const kinds = [['videos', '普通视频'], ['shorts', 'Shorts']];
     const grantFields = [
       ['privateHistoryGrant', '下载、存入腾讯云并在组织内预览'],
       ...(state.role === 'owner' ? [['appHistoryGrant', '下载、存入腾讯云并在挥呗 App 自动公开发布']] : [])
     ];
-    panel.innerHTML = `<form id="youtube-scopes" class="form-stack"><h3>频道扫描范围</h3>
+    panel.innerHTML = `<form id="youtube-scopes" class="form-stack"><h3>${automatic ? '自动目录收录' : '频道扫描范围'}</h3>
+      ${automatic ? '<p class="hint">登记频道即纳入普通视频与 Shorts 的目录发现。每日计划统一分配名额，无须分别开启栏目或选择历史、新发作品。</p><details id="youtube-material-settings"><summary>已有素材使用记录（仅在范围变更时调整）</summary>' : ''}
       <p class="hint">先轮到尚未安排或最久未安排的频道。每次轮到该频道，按主页顺序选一条未进过任务队列的作品，首页选完再继续翻历史作品。</p>
-      ${kinds.map(([kind, name]) => `<div class="card padded"><label class="check-line"><input type="checkbox" name="${kind}"> 扫描${name}</label>
+      ${kinds.map(([kind, name]) => `<div class="card padded"><label class="check-line"><input type="checkbox" name="${kind}"> ${automatic ? '素材使用范围包含' : '扫描'}${name}</label>
         <label class="check-line"><input type="checkbox" name="grant-${kind}"> 新增${name}已获准下载、上传及组织内预览</label></div>`).join('')}
       <details id="youtube-history-grants"><summary>频道作品许可</summary>
         ${grantFields.map(([key, purpose]) => `<fieldset><legend>${purpose}</legend>
@@ -650,12 +642,12 @@
           <label>许可依据<textarea name="${key}-evidence" maxlength="1000" rows="2"></textarea></label></fieldset>`).join('')}
         <p class="hint">每种用途默认只覆盖登记许可时已发布的作品，首发时间无法确认的保留为候选。只有书面或开放许可明确涵盖后续作品时，才勾选覆盖今后作品。请填写许可范围和凭证编号或出处。</p>
         <p class="hint">${state.role === 'owner' ? '撤销公开许可会停止该栏目的后续自动发布。已公开的作品可在视频管理中下架。' : 'App 自动公开发布由负责人设置。'}</p>
-      </details>
+      </details>${automatic ? '</details>' : ''}
       <label>AI 未能分类时使用（选填）<select name="categoryId">${optionRows(categories().filter(item => item.parentId).map(item =>
         ({id:item.id, name:[categoryName(item.parentId), item.name].filter(Boolean).join(' › ')})), config.categoryId || '', '留给人工选择')}</select>
       <small class="field-hint">AI 根据每条视频的标题和介绍选择分类，频道介绍作为参考。审核时可以调整。</small></label>
       <p id="youtube-config-note" class="hint" role="status"></p><p id="youtube-config-error" class="inline-error" role="alert" hidden></p>
-      <button type="submit" class="primary">保存跟踪设置</button></form>
+      <button type="submit" class="primary">保存${automatic ? '配置' : '跟踪设置'}</button></form>
       <details><summary>手动添加已获授权的单条作品</summary><form id="youtube-select" class="form-stack"><label>作品链接或视频 ID<input name="source" required maxlength="512" autocomplete="off"></label>
       <label>栏目<select name="kind"><option value="videos">普通视频</option><option value="shorts">Shorts</option></select></label>
       <label>下载、上传及内部预览的许可依据<textarea name="rightsEvidence" maxlength="1000" rows="2"></textarea>
@@ -696,6 +688,7 @@
     displayConfig();
     scopeForm.addEventListener('change', event => {
       const kind = event.target.name;
+      if(kind!=='categoryId')materialChanged=true;
       if (kind === 'videos' || kind === 'shorts') {
         const grant = scopeForm.elements['grant-' + kind];
         grant.disabled = !event.target.checked;
@@ -715,19 +708,21 @@
       if (submit.disabled) return;
       const scopes = {}, authorizedNew = {};
       const categoryId = scopeForm.elements.categoryId.value;
+      const keepMaterial=automatic&&!materialChanged;
       for (const [kind] of kinds) {
-        scopes[kind] = scopeForm.elements[kind].checked;
-        authorizedNew[kind] = scopes[kind] && scopeForm.elements['grant-' + kind].checked;
+        scopes[kind] = keepMaterial ? config.scopes[kind] === true : scopeForm.elements[kind].checked;
+        authorizedNew[kind] = keepMaterial ? config.authorizedNew[kind] === true : scopes[kind] && scopeForm.elements['grant-' + kind].checked;
       }
       setFormError('#youtube-config-error', '');
       const note = $('#youtube-config-note'); note.textContent = '';
       const history = {};
-      for (const [key, purpose] of grantFields) {
+      for (const [key, purpose] of keepMaterial?[]:grantFields) {
         const grant = Object.fromEntries(kinds.map(([kind]) => [kind, scopes[kind] && scopeForm.elements[key + '-' + kind].checked]));
         const evidence = scopeForm.elements[key + '-evidence'];
         grant.evidence = grant.videos || grant.shorts ? evidence.value.trim() : '';
         grant.includeFuture = (grant.videos || grant.shorts) && scopeForm.elements[key + '-includeFuture'].checked;
         if ((grant.videos || grant.shorts) && !grant.evidence) {
+          if(automatic)$('#youtube-material-settings').open = true;
           $('#youtube-history-grants').open = true;
           setFormError('#youtube-config-error', '请填写「' + purpose + '」的许可依据。');
           evidence.focus();
@@ -743,9 +738,10 @@
         const saved = await api('SaveYouTubeChannelConfig', { coachId, expectedRevision:config.revision, scopes, authorizedNew, categoryId, ...history });
         if (active()) {
           config = saved.config;
+          materialChanged=false;
           scopeForm.elements.categoryId.value = config.categoryId || '';
           applied = true;
-          for (const [key] of grantFields) {
+          for (const [key] of keepMaterial?[]:grantFields) {
             const confirmed = config[key] || {};
             if (kinds.some(([kind]) => history[key][kind] !== (confirmed[kind] === true)) ||
                 history[key].includeFuture !== (confirmed.includeFuture === true) ||
@@ -753,7 +749,7 @@
               throw new Error('后台返回的许可范围与提交内容不同。页面已显示已保存的设置，请核对。');
             }
           }
-          note.textContent = '跟踪设置已保存';
+          note.textContent = automatic ? '配置已保存，目录自动跟踪无需另外开启' : '跟踪设置已保存';
         }
       } catch (error) {
         if (active()) setFormError('#youtube-config-error', readableError(error));
@@ -764,7 +760,7 @@
         }
       }
     });
-    const states = {awaiting_verification:'待采集机核验', awaiting_rights:'等待授权', authorized:'已授权，待导入', draft_created:'已登记到视频管理'};
+    const states = {awaiting_verification:'来源待核验', awaiting_rights:'待处理许可', authorized:'等待下载 / 上传', draft_created:'已入库，发布见作品'};
     const selectionLabels = {manual:'手选', new:'新增', catalog:'频道目录'};
     function displayTasks(result) {
       const tasks = asArray(result.tasks);
@@ -777,7 +773,8 @@
         const original = catalog && /^[A-Za-z0-9_-]{11}$/.test(task.sourceVideoId) ?
           `<a href="https://www.youtube.com/watch?v=${attr(task.sourceVideoId)}" target="_blank" rel="noopener noreferrer">查看 YouTube 原作</a>` : '';
         return `<div class="task-row"><div><strong>${escape(task.title || task.sourceVideoId)}</strong>
-          <p class="hint">${task.kind === 'shorts' ? 'Shorts' : '普通视频'} · ${escape(sourceLabel || '来源待核对')} · ${escape(label)}</p></div>
+          <p class="hint">${task.kind === 'shorts' ? 'Shorts' : '普通视频'} · ${escape(sourceLabel || '来源待核对')} · ${escape(label)}${task.discoveryOwner==='linux'?' · Linux 目录':''}</p>
+          <p class="small muted">${escape(task.sourceVideoId||'')}${task.updatedAt?' · '+date(task.updatedAt):''}</p></div>
           ${task.state === 'draft_created' && task.resultVideoId ? button('open-video','查看作品',`data-id="${attr(task.resultVideoId)}"`) : original}</div>`;
       });
       const target = $('#youtube-tasks');
@@ -833,13 +830,7 @@
     const author = (state.authors || []).find(item => item.id === id) || coaches().find(item => item.id === id) || {};
     const links = asArray(author.externalLinks); const dialog = $('#form-dialog');
     $('#form-dialog-title').textContent = id ? '编辑作者资料' : '新建作者';
-    const sourceFields = ['douyin','wechat','bilibili','xiaohongshu','youtube'].map(platform => {
-      const item = links.find(link => link.platform === platform) || {};
-      const name = {douyin:'抖音',wechat:'微信',bilibili:'哔哩哔哩',xiaohongshu:'小红书',youtube:'YouTube'}[platform];
-      const profile = platform === 'youtube';
-      return `<div class="form-grid" style="margin-bottom:12px"><label>${name}显示账号<input name="link_${platform}_name" value="${attr(item.displayName || item.displayId)}" maxlength="150"></label><label>${name}主页链接<input name="link_${platform}_url" type="${profile ? 'text' : 'url'}" value="${attr(item.url)}" placeholder="${profile ? '@账号、频道主页或固定频道 ID' : 'https://'}"></label></div>`;
-    }).join('');
-    $('#form-dialog-content').innerHTML = `<form id="author-form" class="form-stack"><div class="form-grid"><label>作者名称<input name="name" value="${attr(author.name)}" required maxlength="100"></label><label>合作类型<select name="tier">${optionRows([{ id: 'curated', name: '精选作者' }, { id: 'official_partner', name: '官方合作' }], author.tier || 'curated', '请选择')}</select></label><label class="wide">简介<textarea name="bio" maxlength="3000">${escape(author.bio)}</textarea></label><label class="wide">资质说明<input name="certification" value="${attr(author.certification)}" maxlength="300"></label><label>地区<input name="region" value="${attr(author.region)}" maxlength="100"></label><label>抖音账号<input name="douyinId" value="${attr(author.douyinId)}" maxlength="128"></label><label class="wide">头像图片链接<input name="avatarURL" type="url" value="${attr(author.avatarURL)}" placeholder="https://"></label><label class="wide">主页背景图链接<input name="bannerURL" type="url" value="${attr(author.bannerURL)}" placeholder="https://"></label></div><fieldset style="border:0;padding:0;margin:0"><legend class="small muted" style="margin-bottom:10px">作者标识</legend><div class="choice-list">${[['official', '官方合作'], ['certified', '认证教练'], ['vip', 'VIP']].map(([key, name]) => `<label class="choice"><input type="checkbox" name="badges" value="${key}" ${asArray(author.badges).includes(key) ? 'checked' : ''}>${name}</label>`).join('')}</div></fieldset><div class="form-section"><h3>来源账号</h3><p class="hint" style="margin-bottom:12px">用于 App 展示与核对出处。没有资料的项目可留空。</p>${sourceFields}<p class="hint">Windows 采集机会在下次同步时核对新的 YouTube @账号。核对完成后，请在「自动采集」配置频道。</p></div><label class="check-line"><input type="checkbox" name="autoFillEnabled" ${author.autoFillEnabled ? 'checked' : ''}>持续收集这个作者的抖音新视频</label><p class="hint">仅使用已登记的抖音主页，不会启动 YouTube 采集。</p><p id="author-error" class="inline-error" role="alert" hidden></p><div class="button-row"><button type="submit" class="primary full">保存作者资料</button></div></form>`;
+    $('#form-dialog-content').innerHTML = `<form id="author-form" class="form-stack"><div class="form-grid"><label>作者名称<input name="name" value="${attr(author.name)}" required maxlength="100"></label><label>合作类型<select name="tier">${optionRows([{ id: 'curated', name: '精选作者' }, { id: 'official_partner', name: '官方合作' }], author.tier || 'curated', '请选择')}</select></label><label class="wide">简介<textarea name="bio" maxlength="3000">${escape(author.bio)}</textarea></label><label class="wide">资质说明<input name="certification" value="${attr(author.certification)}" maxlength="300"></label><label>地区<input name="region" value="${attr(author.region)}" maxlength="100"></label><label>抖音账号<input name="douyinId" value="${attr(author.douyinId)}" maxlength="128"></label><label class="wide">头像图片链接<input name="avatarURL" type="url" value="${attr(author.avatarURL)}" placeholder="https://"></label><label class="wide">主页背景图链接<input name="bannerURL" type="url" value="${attr(author.bannerURL)}" placeholder="https://"></label></div><fieldset style="border:0;padding:0;margin:0"><legend class="small muted" style="margin-bottom:10px">作者标识</legend><div class="choice-list">${[['official', '官方合作'], ['certified', '认证教练'], ['vip', 'VIP']].map(([key, name]) => `<label class="choice"><input type="checkbox" name="badges" value="${key}" ${asArray(author.badges).includes(key) ? 'checked' : ''}>${name}</label>`).join('')}</div></fieldset><div class="form-section"><h3>来源账号</h3><p class="hint" style="margin-bottom:12px">用于 App 展示与核对出处。没有资料的项目可留空。</p>${['douyin', 'wechat', 'bilibili', 'xiaohongshu', 'youtube'].map(platform => { const item = links.find(link => link.platform === platform) || {}; const name = { douyin: '抖音', wechat: '微信', bilibili: '哔哩哔哩', xiaohongshu: '小红书', youtube: 'YouTube' }[platform]; return `<div class="form-grid" style="margin-bottom:12px"><label>${name}显示账号<input name="link_${platform}_name" value="${attr(item.displayName)}" maxlength="150"></label><label>${name}主页链接<input name="link_${platform}_url" type="url" value="${attr(item.url)}" placeholder="https://"></label></div>`; }).join('')}</div><label class="check-line"><input type="checkbox" name="autoFillEnabled" ${author.autoFillEnabled ? 'checked' : ''}>持续收集这个作者的抖音新视频</label><p class="hint">仅使用已登记的抖音主页，不会启动 YouTube 采集。</p><p id="author-error" class="inline-error" role="alert" hidden></p><div class="button-row"><button type="submit" class="primary full">保存作者资料</button></div></form>`;
     if (!advanced()) {
       $('#author-form [name=tier]')?.closest('label').remove();
       $('#author-form [name=badges]')?.closest('fieldset').remove();
@@ -851,21 +842,9 @@
       event.preventDefault(); const form = event.target, values = new FormData(form), submit = $('button[type=submit]', form); submit.disabled = true; setFormError('#author-error', '');
       try {
         const next = { ...author, name: values.get('name').trim(), ...(advanced() ? { tier: values.get('tier') } : {}), bio: values.get('bio').trim(), certification: values.get('certification').trim(), region: values.get('region').trim(), douyinId: values.get('douyinId').trim(), avatarURL: values.get('avatarURL').trim(), bannerURL: values.get('bannerURL').trim(), ...(advanced() ? { badges: values.getAll('badges'), autoFillEnabled: values.has('autoFillEnabled') } : {}), externalLinks: links.filter(link => !['douyin', 'wechat', 'bilibili', 'xiaohongshu', 'youtube'].includes(link.platform)) };
-        for (const platform of ['douyin', 'wechat', 'bilibili', 'xiaohongshu', 'youtube']) {
-          let url = values.get(`link_${platform}_url`).trim();
-          const displayName = values.get(`link_${platform}_name`).trim();
-          if (platform === 'youtube' && url) {
-            const channel = window.huibeiYouTubeChannel.parse(url);
-            if (channel) url = channel.url;
-            else if (!links.some(link => link.platform === 'youtube' && link.url === url))
-              throw new Error('请填写 YouTube @账号、频道主页或固定频道 ID。');
-          }
-          if (url || displayName) next.externalLinks.push({platform,url,displayName,label:{douyin:'抖音',wechat:'微信',bilibili:'哔哩哔哩',xiaohongshu:'小红书',youtube:'YouTube'}[platform]});
-        }
-        if (author.id && window.huibeiYouTubeChannel.sameLinks(links,next.externalLinks)) delete next.externalLinks;
+        for (const platform of ['douyin', 'wechat', 'bilibili', 'xiaohongshu', 'youtube']) { const url = values.get(`link_${platform}_url`).trim(), displayName = values.get(`link_${platform}_name`).trim(); if (url || displayName) next.externalLinks.push({ platform, url, displayName, label: { douyin: '抖音', wechat: '微信', bilibili: '哔哩哔哩', xiaohongshu: '小红书', youtube: 'YouTube' }[platform] }); }
         if (author.id && next.avatarURL === (author.avatarURL || '')) delete next.avatarURL;
-        const response = await api('SaveCoach', {coach:next,...(author.id && next.externalLinks ? {expectedRevision:Number(author.revision)||0} : {})});
-        if (!response.coach) throw new Error('保存结果暂未确认，请刷新作者列表核对。');
+        const response = await api('SaveCoach', { coach: next }); if (!response.coach) throw new Error('保存结果暂未确认，请刷新作者列表核对。');
         await getOptions(true); dialog.close(); toast('作者资料已保存'); await navigate();
       } catch (error) { setFormError('#author-error', readableError(error)); } finally { submit.disabled = false; }
     });
@@ -1006,8 +985,7 @@
     if (video.publicationSource === 'youtube_catalog' && status === 'published') publication = '已自动发布到挥呗 App。';
     else if (autoCatalog && ['draft', 'pending_review'].includes(status)) publication = video.publicationIssue ?
       '尚未公开。' + video.publicationIssue : '正在等待自动发布检查。';
-    const saveNote = privateOnly && !autoCatalog ? '此作品的授权仅限组织内审核。' :
-      autoCatalog && status==='pending_review' && !video.publicationIssue ? '只改标题、说明或标签不会中止自动发布。' : '保存草稿不会自动发布。';
+    const saveNote = privateOnly && !autoCatalog ? '此作品的授权仅限组织内审核。' : '保存草稿不会自动发布。';
     return `<div class="review-footer"><div>${publication ? `<p data-catalog-publication>${escape(publication)}</p>` : ''}<p id="save-state" class="small muted">${saveNote}</p></div><div class="button-row">${status === 'published' ? button('offline-video', '下架', '', 'danger') : status === 'offline' || status === 'rejected' ? button('restore-video', '恢复为草稿') : ''}${['draft', 'pending_review'].includes(status) ? button('reject-video', '不采用', '', 'quiet') : ''}${button('save-video', '保存整理结果', !media && (!advanced() || video.legacyCandidate) ? 'disabled' : '')}${!privateOnly && !['offline', 'rejected'].includes(status) ? button('publish-video', status === 'published' ? '保存并更新发布' : '保存并发布', !media || mediaPublishBlocked(video) ? 'disabled' : '', 'primary') : ''}</div></div>`;
   }
   function renderVideoDetail(response) {
@@ -1035,7 +1013,6 @@
     }
     classificationUI?.renderDetail(response,form);
     questionsUI?.renderDetail(response,form);
-    initialVideoFields.set(form,new Map(Array.from(form.elements,field=>[field.name,field.value])));
     if (!media && (!advanced() || video.legacyCandidate)) $$('input,textarea,select', form).forEach(control => { control.disabled = true; });
     form.addEventListener('submit', event => event.preventDefault());
     form.addEventListener('input', event => { if (event.target.name === 'qualityScore') return; state.detailDirty = true; $('#save-state').textContent = '有尚未保存的修改'; });
@@ -1044,14 +1021,6 @@
     form.elements.parentCategoryId.addEventListener('change', () => { form.elements.categoryId.innerHTML = optionRows(categories().filter(category => category.parentId === form.elements.parentCategoryId.value), '', '请选择二级分类'); });
     $('#review-video')?.addEventListener('error', () => { $('#review-play-error').hidden = false; state.playbackFailed = true; if ($('#media-refresh-controls') && !video.legacyCandidate) $('#media-refresh-controls').hidden = false; });
     scheduleDetailMediaPoll();
-  }
-  const initialVideoFields = new WeakMap();
-  function videoSaveFields(patch) {
-    const form=$('#video-form'), initial=initialVideoFields.get(form);
-    if (!initial || patch.qualityReview || patch.questionIds) return patch;
-    const changed=Object.keys(patch).filter(key=>initial.get(key)!==form.elements.namedItem(key)?.value);
-    return changed.every(key=>['title','description','tags'].includes(key)) ?
-      Object.fromEntries(changed.map(key=>[key,patch[key]])) : patch;
   }
   function videoPatch() {
     const form = $('#video-form'); const invalid = form.querySelector(':invalid'); if (invalid?.closest('details')) invalid.closest('details').open = true; if (!form.reportValidity()) return null;
@@ -1097,7 +1066,7 @@
     state.detailBusy = true; detailControls(true); setFormError('#video-error', '');
     try {
       if (patch) {
-        const params={videoId:id,video:videoSaveFields(patch),expectedRevision:state.video.revision,expectedUpdatedAt:state.video.updatedAt};
+        const params={videoId:id,video:patch,expectedRevision:state.video.revision,expectedUpdatedAt:state.video.updatedAt};
         savedBeforeRefresh = await api('SaveVideo', {...params,clientMutationId:mutationId('SaveVideo',params)});
         if (!savedBeforeRefresh.video) throw new Error('保存结果暂未确认，视频资料尚未刷新。请重新打开后核对。');
         state.video = savedBeforeRefresh.video; state.savedVideo = savedBeforeRefresh.video; state.detailDirty = false;
@@ -1124,7 +1093,7 @@
     state.detailBusy = true; detailControls(true); setFormError('#video-error', '');
     const id = videoId(state.video), expectedUpdatedAt = state.video.updatedAt;
     try {
-      const params={videoId:id,video:videoSaveFields(patch),expectedUpdatedAt,expectedRevision:state.video.revision};
+      const params={videoId:id,video:patch,expectedUpdatedAt,expectedRevision:state.video.revision};
       const saved = await api('SaveVideo', {...params,clientMutationId:mutationId('SaveVideo',params)});
       if (!saved.video) throw new Error('保存结果暂未确认，请重新打开视频核对。');
       state.detailDirty = false; state.video = saved.video;
