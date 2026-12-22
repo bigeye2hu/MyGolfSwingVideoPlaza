@@ -137,6 +137,40 @@ test('registered authors have both public catalogs followed automatically withou
     await assert.rejects(call('ClaimYouTubeDailySlot',{orgId,...other}),{code:'YOUTUBE_NOT_AUTHORIZED'});
 });
 
+test('explicit capture types constrain Linux selection without revoking existing material records or a claimed item',async()=>{
+    const {f,call,identity}=await youtubeFixture({requireManagedYouTube:true,automaticCatalogDiscovery:true,linuxDiscoveryKey:'catalog-fixture'});
+    const off={videos:false,shorts:false},videos={videos:true,shorts:false},shorts={videos:false,shorts:true},both={videos:true,shorts:true};
+    const grant={...both,includeFuture:true,evidence:'synthetic public fixture license'};
+    const orgId='test-org',caps={supportsCatalogSampling:true,supportsChannelSequence:true,supportsEligibleScopes:true,supportsLinuxDiscovery:true};
+    const op=(name,p={})=>f.call(name,p,f.owner.token);
+    const linux=(name,p={})=>f.call(name,{...p,orgId,discoveryKey:'catalog-fixture',...caps},null);
+    const save=(revision,captureScopes,extra={})=>op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:revision,scopes:both,authorizedNew:off,captureScopes,...extra});
+    const first=await save(0,videos,{appHistoryGrant:grant});
+    assert.deepEqual(first.config.discoveryScopes,videos);
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:2,startTime:'09:00',expectedRevision:0});
+    const {execution}=await op('RunDailyPlan',{requestId:'capture-scope-fixture'});
+    const manifest=await linux('LinuxDiscoveryPlan');
+    assert.deepEqual(manifest.configs[0].scopes,videos);
+    const pick=(sourceVideoId,kind)=>linux('LinuxDiscoveryItem',{channelId:identity.channelId,sourceVideoId,kind,title:'Synthetic lesson',configRevision:1,
+        selection:'catalog',catalogOrder:'channel_sequence',sourcePublishedBy:f.now()-1000,runId:execution.runId,catalogScopeKey:manifest.catalogDemand.scopeKey});
+    await assert.rejects(pick('Shorts00001','shorts'),{code:'YOUTUBE_SCOPE_DISABLED'});
+    const accepted=await pick(identity.sourceVideoId,'videos');
+    assert.equal(accepted.task.state,'authorized');
+    await call('HeartbeatYouTubeCollector',{orgId,...caps,ready:true,scanned:true,available:1});
+    assert.equal((await call('ClaimYouTubeDailySlot',{orgId,...identity})).permitted,true);
+    const updated=await save(1,shorts);
+    assert.deepEqual(updated.config.discoveryScopes,shorts);
+    assert.deepEqual(updated.config.appHistoryGrant,grant);
+    assert.deepEqual(updated.config.scopes,both);
+    const after=await linux('LinuxDiscoveryPlan');
+    assert.deepEqual(after.configs[0].scopes,shorts);
+    assert.equal(after.tasks[0].state,'authorized');
+    assert.equal((await call('ClaimYouTubeDailySlot',{orgId,...identity})).permitted,true);
+    const restored=await save(2,videos);
+    assert.deepEqual(restored.config.appHistoryGrant,grant);
+    assert.deepEqual(restored.config.discoveryScopes,videos);
+});
+
 test('cloud batch discovers history and a later upload without Windows; delivery keeps one FileId and public result per item',async t=>{
     const {scanOnce}=await import('../../collectors/linux/discovery.mjs');
     const fs=require('node:fs'),path=require('node:path');

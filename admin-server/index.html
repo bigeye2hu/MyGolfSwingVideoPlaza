@@ -1852,7 +1852,7 @@ function renderCoaches() {
       <td>${tierLabel}</td>
       <td>${esc(c.certification || '—')}</td>
       <td>${autoFill}</td>
-      <td>${youtubeLink ? '<button type="button" class="btn btn-sm" data-cs="youtube-channel" data-id="' + esc(c.id) + '">频道与采集设置</button>' : '未绑定'}</td>
+      <td>${youtubeLink ? (window.huibeiYouTubeChannel.parse(youtubeLink.url)?.id ? '<button type="button" class="btn btn-sm" data-cs="youtube-channel" data-id="' + esc(c.id) + '">频道与采集设置</button>' : '待核对频道') : '未绑定'}</td>
       <td>${links || '—'}</td>
       <td class="actions">
         <button class="btn btn-sm btn-primary" onclick="openCoachModal('${esc(c.id)}')">编辑</button>
@@ -1999,7 +1999,7 @@ function openCoachModal(editId) {
     const channel = canonicalCoachYouTubeUrl(enteredChannel) || (enteredChannel === youtube?.url ? enteredChannel : '');
     const display = document.getElementById('f_youtubeDisplay').value.trim();
     if (enteredChannel && !channel) {
-      toast('暂时无法识别这个频道。请填写其固定频道 ID，或粘贴 youtube.com/channel/… 形式的频道链接。','error'); return;
+      toast('请填写 YouTube @账号、频道主页或固定频道 ID。','error'); return;
     }
     if (display && !channel) { toast('请填写 YouTube 频道。','error'); return; }
     if (channel) externalLinks.push({...youtube, platform:'youtube', label:'YouTube', url:channel, displayName:display});
@@ -2031,6 +2031,8 @@ function openCoachModal(editId) {
     try {
       if (isEdit) {
         if (payload.avatarURL === (c.avatarURL || '')) delete payload.avatarURL;
+        if (window.huibeiYouTubeChannel.sameLinks(links,externalLinks)) delete payload.externalLinks;
+        else payload.expectedRevision=Number(c.revision)||0;
         await api('updateCoach', payload);
         toast('教练已更新');
       } else {
@@ -2053,23 +2055,7 @@ function onCoachTierChange() {
 }
 
 function canonicalCoachYouTubeUrl(input) {
-  const base = 'https://www.youtube.com/channel/';
-  if (/^UC[\w-]{22}$/.test(input)) return base + input;
-  try {
-    const u = new URL(input.startsWith('@') ? 'https://www.youtube.com/' + input : input);
-    if (u.protocol !== 'https:' || u.port || u.username || u.password ||
-        !['www.youtube.com','youtube.com','m.youtube.com'].includes(u.hostname)) return '';
-    const path = u.pathname.replace(/\/$/, '').replace(/\/(?:videos|shorts|featured|streams|playlists)$/, '');
-    const byId = path.match(/^\/channel\/(UC[\w-]{22})$/);
-    if (byId) return base + byId[1];
-    const known = new Map([
-      ['/@louisgolf', 'UCJZ2-QLv4tZ5DgcFY4nETgA'],
-      ['/@aylexgolf', 'UCYXtE2gUPelNMsSeerM9JVQ'],
-      ['/@henryfall_golf', 'UCO1Zt5n4U57nscW9ytCBVKw']
-    ]);
-    const id = known.get(path.toLowerCase());
-    return id ? base + id : '';
-  } catch (_) { return ''; }
+  return window.huibeiYouTubeChannel.parse(input)?.url || '';
 }
 function linkRowHtml(idx, platform, url, displayName) {
   const dn = displayName || '';
@@ -3605,7 +3591,7 @@ function onDaemonTabEnter() {
 <script src="relationship-manager.js?v=20261003-roles"></script>
 <link rel="stylesheet" href="content-staff-admin.css?v=20261128-mobile">
 <link rel="stylesheet" href="daily-automation.css?v=20261222-extra-run">
-<script src="daily-automation.js?v=20261222-late-receipts"></script>
+<script src="daily-automation.js?v=20261223-channel-settings"></script>
 <script src="content-staff-admin.js?v=20261220-windows-pair"></script>
 </body>
 </html>

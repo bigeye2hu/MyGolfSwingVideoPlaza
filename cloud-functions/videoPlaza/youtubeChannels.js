@@ -73,7 +73,7 @@ function requireIdentity(id,kind) {
 function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uploadAvatar,catalogDemand,existingSource,discoverLinkedChannels=false,linuxDiscovery=false,automaticCatalogDiscovery=false}) {
     const configRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.CONFIG).doc(key(orgId,id));
     const taskRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.TASKS).doc(key(orgId,id));
-    const discoveryScopes=c=>automaticCatalogDiscovery?{videos:true,shorts:true}:c.scopes;
+    const discoveryScopes=c=>automaticCatalogDiscovery?(c.captureScopes||{videos:true,shorts:true}):c.scopes;
     function requireOrg(params) {
         if (!orgId) throw fail('YOUTUBE_DISABLED','部署未启用隔离的 YouTube 导入');
         if (params.orgId!==undefined && params.orgId!==orgId) throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
@@ -118,7 +118,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             publicFields.discoveryScopes=discoveryScopes(config);
             if(worker){
                 publicFields.scopes=discoveryScopes(config);
-                publicFields.authorizedNew=Object.fromEntries(kinds.map(k=>[k,config.scopes[k]&&config.authorizedNew[k]]));
+                publicFields.authorizedNew=Object.fromEntries(kinds.map(k=>[k,discoveryScopes(config)[k]&&config.scopes[k]&&config.authorizedNew[k]]));
             }
         }
         for(const field of historyFields){
@@ -181,6 +181,9 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     async function save(tx,params,actor) {
         const {config:c,exists}=await coachBinding(tx,params.coachId);
         const scopes=scopeFlags(params.scopes), authorizedNew=scopeFlags(params.authorizedNew);
+        // Collection preferences must not implicitly grant or revoke material-use permissions.
+        const captureScopes=params.captureScopes===undefined?c.captureScopes:scopeFlags(params.captureScopes);
+        const captureChanged=!!captureScopes&&(!c.captureScopes||kinds.some(k=>captureScopes[k]!==c.captureScopes[k]));
         if (kinds.some(k=>authorizedNew[k]&&!scopes[k])) throw fail('YOUTUBE_INPUT_INVALID','仅能授权已跟踪栏目的新增作品');
         const categoryId=params.categoryId===undefined?c.categoryId:params.categoryId;
         if(categoryId!=='' && !await usableCategory(tx,categoryId))throw fail('CATEGORY_REQUIRED','请选择有效的二级分类');
@@ -211,7 +214,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             historyEpoch[field]=epoch;
             if(change){historyChanged=true;historyUpdatedBy[field]={accountId:actor.accountId||actor.id,at:now()};}
         }
-        const changed=historyChanged || kinds.some(k=>scopes[k]!==c.scopes[k]||authorizedNew[k]!==c.authorizedNew[k]) || categoryId!==c.categoryId;
+        const changed=captureChanged || historyChanged || kinds.some(k=>scopes[k]!==c.scopes[k]||authorizedNew[k]!==c.authorizedNew[k]) || categoryId!==c.categoryId;
         if (!Number.isInteger(params.expectedRevision)||params.expectedRevision<0||params.expectedRevision>c.revision||
             (params.expectedRevision!==c.revision && changed)) throw fail('EDIT_CONFLICT','配置已变更，请刷新后再保存');
         if (exists && !changed) return {success:true,config:presentConfig(c)};
@@ -219,7 +222,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         for (const kind of kinds) if (c.authorizedNew[kind]!==authorizedNew[kind]) grantEpoch[kind]++;
         const scopeEpoch={...(c.scopeEpoch||{videos:c.revision,shorts:c.revision})};
         for (const kind of kinds) if (c.scopes[kind]!==scopes[kind] || c.authorizedNew[kind]!==authorizedNew[kind]) scopeEpoch[kind]++;
-        const config={...c,scopes,authorizedNew,categoryId,grantEpoch,scopeEpoch,...grants,historyEpoch,historyGrantedAt,historyUpdatedBy,
+        const config={...c,scopes,authorizedNew,...(captureScopes?{captureScopes}:{}),categoryId,grantEpoch,scopeEpoch,...grants,historyEpoch,historyGrantedAt,historyUpdatedBy,
             revision:c.revision+1,updatedBy:actor.accountId,updatedAt:now()};
         await configRef(tx,c.channelId).set(config);
         return {success:true,config:presentConfig(config)};
@@ -366,7 +369,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             const discovered=discoveryScopes(c);
             if(!kinds.some(k=>discovered[k]))continue;
             const scope=off();
-            for(const k of kinds)scope[k]=c.scopes[k]&&(c.authorizedNew[k]||historyFields.some(f=>c[f]?.[k] && c[f].evidence?.trim()));
+            for(const k of kinds)scope[k]=discovered[k]&&c.scopes[k]&&(c.authorizedNew[k]||historyFields.some(f=>c[f]?.[k] && c[f].evidence?.trim()));
             if(kinds.some(k=>scope[k]))eligibleScopes[c.channelId]=scope;
             snapshot.push([c.channelId,c.coachId,c.revision,discovered.videos,discovered.shorts]);
         }

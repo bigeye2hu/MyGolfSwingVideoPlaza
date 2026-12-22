@@ -328,6 +328,32 @@
     },30000);
     return update('GetDailyPlan');
   }
+  const youtubeHome='https://www.youtube.com';
+  function parseChannel(value) {
+    const input=String(value||'').trim();
+    let id=/^UC[\w-]{22}$/.test(input)?input:'',handle='';
+    if(!id){
+      try{
+        if(input.startsWith('@'))handle=input;
+        else{
+          if(/[\s\\]|(?:^|\/)(?:\.|%2e){1,2}(?=\/|[?#]|$)/i.test(input))return null;
+          const address=/^(?:www\.|m\.)?youtube\.com\//i.test(input)?'https://'+input:input;
+          const url=new URL(address);
+          if(url.protocol!=='https:'||url.username||url.password||url.port||!['www.youtube.com','m.youtube.com','youtube.com'].includes(url.hostname))return null;
+          const path=url.pathname.replace(/\/$/,'').replace(/\/(?:videos|shorts|featured|streams|playlists)$/,'');
+          id=path.match(/^\/channel\/(UC[\w-]{22})$/)?.[1];
+          if(!id)handle=decodeURIComponent(path.slice(1));
+        }
+        if(!id){handle=handle.normalize('NFC');if(!/^@[\p{L}\p{M}\p{N}_.·-]{1,100}$/u.test(handle))return null;}
+      }catch{return null;}
+    }
+    return {url:id?youtubeHome+'/channel/'+id:new URL('/'+handle,youtubeHome).href,id:id||'',handle};
+  }
+  function sameLinks(before,after){
+    const fields=list=>list.map(link=>JSON.stringify([link.platform,link.platform==='youtube'?(parseChannel(link.url)?.url||link.url||''):link.url||'',link.displayName||link.displayId||''])).sort();
+    return JSON.stringify(fields(before))===JSON.stringify(fields(after));
+  }
+  window.huibeiYouTubeChannel={parse:parseChannel,sameLinks,pending:'待核对频道 · 自动解析后可设置采集类型'};
   function mountChannels(root,coaches,request,actionMarkup) {
     const rows=[];
     const matches=(coach,platform)=>Array.isArray(coach.externalLinks)&&coach.externalLinks.find(l=>l.platform===platform&&l.url);
@@ -355,10 +381,12 @@
     function renderRow(row) {
       const {coach,platform}=row,result=cache.get(lookupKey(row)),config=result?.config;
       let info,tag,task='—';
+      const identity=platform==='youtube'?parseChannel(row.link):null;
       if(platform==='douyin') {
         tag=coach.autoFillEnabled===false?'neutral':coach.autoFillEnabled===true?'good':'neutral';
         info=(coach.autoFillEnabled===false?'已暂停':coach.autoFillEnabled===true?'已开启':'默认 / 待核对')+(row.link?' · 主页已登记':' · 未登记主页链接');
-      } else if(result?.error) {tag='warn';info='读取失败';}
+      } else if(identity&&!identity.id&&!config) {tag='neutral';info='待核对频道';}
+      else if(result?.error) {tag='warn';info='读取失败';}
       else if(config) {
         const scope=config.discoveryScopes||config.scopes;
         const scopes=[scope?.videos?'普通视频':'',scope?.shorts?'Shorts':''].filter(Boolean);
@@ -369,8 +397,11 @@
       const link=safeLink(row);
       return '<tr><td><strong>'+escape(coach.name||coach.id)+'</strong>'+(link?'<br><a href="'+escape(link)+'" target="_blank" rel="noopener noreferrer">原频道 ↗</a>':'')+'</td>'+
         '<td><span class="daily-platform-dot '+platform+'"></span>'+ (platform==='youtube'?'YouTube':'抖音')+'</td><td><span class="daily-channel-state '+tag+'">'+escape(info)+'</span>'+
-        (platform==='youtube'&&config?'<small class="daily-muted daily-channel-sub">'+escape(['videos','shorts'].some(k=>config.scopes?.[k]&&config.appHistoryGrant?.[k])?'已配置 App 公开许可':['videos','shorts'].some(k=>config.scopes?.[k]&&(config.privateHistoryGrant?.[k]||config.authorizedNew?.[k]))?'已有部分素材接入范围':config.automaticCatalogDiscovery?'仅目录收录':'未配置 App 公开许可')+'</small>':'')+'</td>'+
-        '<td>'+escape(task)+'</td><td>'+actionMarkup(row)+'</td></tr>';
+        (platform==='youtube'&&config?'<small class="daily-muted daily-channel-sub">'+escape(['videos','shorts'].filter(k=>(config.discoveryScopes||config.scopes)?.[k]).map(k=>{
+          const label=k==='videos'?'普通视频':'Shorts';
+          return label+'：'+(config.scopes?.[k]&&config.appHistoryGrant?.[k]&&config.appHistoryGrant?.evidence?.trim()?'自动公开':config.scopes?.[k]&&(config.privateHistoryGrant?.[k]||config.authorizedNew?.[k])?'仅组织内预览':'仅目录收录');
+        }).join(' · '))+'</small>':'')+'</td>'+
+        '<td>'+escape(task)+'</td><td>'+(identity&&!identity.id&&!config?escape(window.huibeiYouTubeChannel.pending):actionMarkup(row))+'</td></tr>';
     }
     async function render(){
       const epoch=++generation,filter=part('platform').value,q=part('query').value.trim().toLowerCase();

@@ -62,16 +62,16 @@ formTest('owner coach form stores a pending handle and preserves the resolved li
   doc.querySelector('#f_coachName').value = profile.name;
   doc.querySelector('#f_youtubeChannel').value = handle;
   doc.querySelector('#modalConfirmBtn').click();
-  await until(() => doc.querySelector('#daily-channels-admin').textContent.includes('待核对频道'));
+  await until(() => doc.querySelector('#coachTableBody').textContent.includes('待核对频道'));
   assert.equal(rows[0].externalLinks[0].url,handleUrl);
-  assert.equal(doc.querySelector('#daily-channels-admin [data-cs=youtube-channel]'),null);
+  assert.equal(doc.querySelector('#coachTableBody [data-cs=youtube-channel]'),null);
   window.openCoachModal(profile.id);
   // Only the independent resolver may promote a handle to a fixed channel identity.
   const resolvedChannels = new Map([[handleUrl,fixedUrl]]);
   rows[0].externalLinks[0].url = resolvedChannels.get(rows[0].externalLinks[0].url);
   doc.querySelector('#f_coachName').value = 'Renamed coach';
   doc.querySelector('#modalConfirmBtn').click();
-  await until(() => doc.querySelector('#daily-channels-admin [data-cs=youtube-channel]'));
+  await until(() => doc.querySelector('#coachTableBody [data-cs=youtube-channel]'));
   assert.equal(Object.hasOwn(edits[0],'externalLinks'),false);
   assert.equal(rows[0].externalLinks[0].url,fixedUrl);
 });

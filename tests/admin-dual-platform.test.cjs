@@ -204,8 +204,10 @@ domTest('automatic catalog modal keeps material controls collapsed and a categor
   await new Promise(resolve=>setTimeout(resolve,0));
   const form=doc.querySelector('#youtube-scopes');
   assert.ok(form);
-  assert.match(form.textContent,/自动目录收录/);
+  assert.match(form.textContent,/采集视频类型/);
   assert.equal(doc.querySelector('#youtube-material-settings').open,false);
+  assert.equal(form.elements['capture-videos'].checked,true);
+  assert.equal(form.elements['capture-shorts'].checked,true);
   form.elements.categoryId.value='slice';
   form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
   await new Promise(resolve=>setTimeout(resolve,0));
@@ -214,6 +216,47 @@ domTest('automatic catalog modal keeps material controls collapsed and a categor
   assert.deepEqual(saves[0].authorizedNew,off);
   assert.equal(Object.hasOwn(saves[0],'appHistoryGrant'),false);
   assert.equal(saves[0].categoryId,'slice');
+});
+
+domTest('capture choices save independently and a public-use record does not require duplicate internal entry',async t=>{
+  const dom=new JSDOM(source('content-workbench.html'),{url:'https://fixture.invalid/plaza/content-workbench.html#authors?youtube=louis',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,doc=w.document;
+  w.sessionStorage.setItem('content_workbench_token','fixture-token');
+  w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+  w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
+  const off={videos:false,shorts:false},both={videos:true,shorts:true},videos={videos:true,shorts:false};
+  const existing={...videos,evidence:'fixture existing public record',includeFuture:true};
+  let config={coachId:'louis',revision:1,automaticCatalogDiscovery:true,discoveryScopes:both,scopes:videos,authorizedNew:off,
+    privateHistoryGrant:{...off,includeFuture:false,evidence:''},appHistoryGrant:existing,categoryId:''};
+  const saves=[];
+  w.fetch=async(_url,options)=>{
+    const {action,...body}=JSON.parse(options.body),name=action.replace('contentWorkbench','');
+    let result={Me:{staff:{role:'owner'}},GetOptions:{coaches,categories:[]},ListCoaches:{coaches,total:2},GetYouTubeChannelConfig:{config,tasks:[],total:0}}[name];
+    if(name==='SaveYouTubeChannelConfig'){
+      saves.push(body);config={...config,...body,revision:config.revision+1,discoveryScopes:body.captureScopes||config.discoveryScopes};result={config};
+    }
+    assert.ok(result,'unexpected API '+name);
+    return {ok:true,json:async()=>({success:true,...result})};
+  };
+  w.eval(source('daily-automation.js'));w.eval(source('content-workbench.js'));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const form=doc.querySelector('#youtube-scopes');
+  assert.match(doc.querySelector('#youtube-scope-summary').textContent,/普通视频：自动发布.*Shorts：仅目录/);
+  const change=(field,value)=>{if(field.type==='checkbox')field.checked=value;else field.value=value;field.dispatchEvent(new w.Event('change',{bubbles:true}));};
+  const submit=async()=>{form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await new Promise(resolve=>setTimeout(resolve,0));};
+  change(form.elements['capture-videos'],false);await submit();
+  assert.deepEqual(saves[0].captureScopes,{videos:false,shorts:true});
+  assert.deepEqual(saves[0].scopes,videos);
+  assert.equal(Object.hasOwn(saves[0],'appHistoryGrant'),false);
+  assert.equal(Object.hasOwn(saves[0],'privateHistoryGrant'),false);
+  assert.deepEqual(config.appHistoryGrant,existing);
+  change(form.elements['appHistoryGrant-shorts'],true);change(form.elements['appHistoryGrant-evidence'],'fixture new public record');
+  await submit();
+  assert.deepEqual(saves[1].appHistoryGrant,{...both,evidence:'fixture new public record',includeFuture:true});
+  assert.deepEqual(saves[1].scopes,both);
+  assert.equal(Object.hasOwn(saves[1],'privateHistoryGrant'),false);
+  assert.equal(Object.hasOwn(saves[1],'captureScopes'),false);
 });
 
 domTest('top run control uses separate extra counts even while daily settings are edited',async t=>{
