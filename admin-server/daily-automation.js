@@ -94,7 +94,10 @@
       return warn(delivery.phase==='committing'?'自动恢复上传回执':'等待自动重试',reason);
     }
     if(item.phase==='uploading')return item.uploadStalled?warn('上传超时，无入库回执','原任务保留，其他候选可以补位；不代表已上传。'):neutral('等待上传回执','已分配上传任务，尚未收到腾讯云入库回执。');
-    if(item.phase==='reserved')return neutral('已领取',item.platform==='youtube'?'等待下载、校验或上传回执。':'抖音任务已领取，等待素材处理结果。');
+    if(item.phase==='reserved'){
+      if(item.downloadReceiptOverdue)return warn('领取超时 · 无上传回执','Windows 已领取超过 60 分钟，尚未收到本地成片交付回执；需检查采集机下载状态。');
+      return neutral('已领取',item.platform==='youtube'?'等待下载、校验或上传回执。':'抖音任务已领取，等待素材处理结果。');
+    }
     if(item.taskState==='awaiting_rights')return automatic?neutral('仅目录收录','来源已登记；暂无适用的素材接入范围，不计入已验素材。'):warn('未进入下载队列','尚未匹配该作品的素材下载范围；仅登记了来源，不是内容待审核。');
     if(item.taskState==='binding_unavailable')return warn('频道配置待核对','该作品的频道绑定可能已变更或失效。');
     if(item.taskState==='awaiting_verification')return warn('来源待核对','尚未确认作品及频道身份。');
@@ -354,6 +357,30 @@
     return JSON.stringify(fields(before))===JSON.stringify(fields(after));
   }
   window.huibeiYouTubeChannel={parse:parseChannel,sameLinks,pending:'待核对频道 · 自动解析后可设置采集类型'};
+  function enrollmentMarkup({owner=false}={}){
+    return '<div data-youtube-enrollment hidden style="margin:12px 0;padding:12px;border:1px solid #dce5dc;border-radius:8px">'+
+      '<strong>采集视频类型</strong><div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px">'+
+      '<label style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-weight:500"><input type="checkbox" name="yt_enroll_videos" checked style="width:18px;height:18px;min-height:0">普通视频</label>'+
+      '<label style="display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-weight:500"><input type="checkbox" name="yt_enroll_shorts" style="width:18px;height:18px;min-height:0">Shorts</label></div>'+
+      '<div data-enrollment-state class="form-hint" style="margin-top:6px">仅目录收录 · 未登记公开使用范围</div>'+
+      (owner?'<details style="margin-top:10px"><summary>已有公开使用记录（选填）</summary><label style="margin-top:8px">所选类型的使用依据<textarea name="yt_enroll_evidence" rows="2" maxlength="1000" placeholder="记录适用的书面或开放许可出处"></textarea></label><label style="display:flex;flex-direction:row;align-items:center;gap:6px;margin-top:8px"><input type="checkbox" name="yt_enroll_future" style="width:18px;height:18px;min-height:0">该记录明确覆盖后续作品</label></details>':'')+'</div>';
+  }
+  function bindEnrollment(root,input){
+    const panel=root?.querySelector('[data-youtube-enrollment]');if(!panel||!input)return;
+    const update=()=>{
+      panel.hidden=!input.value.trim();
+      const chosen=panel.querySelector('[name=yt_enroll_videos]').checked||panel.querySelector('[name=yt_enroll_shorts]').checked;
+      const evidence=panel.querySelector('[name=yt_enroll_evidence]')?.value.trim();
+      panel.querySelector('[data-enrollment-state]').textContent=!chosen?'未选择采集类型':evidence?'已填写公开使用记录 · '+(panel.querySelector('[name=yt_enroll_future]').checked?'历史及新增':'历史作品'):'仅目录收录 · 未登记公开使用范围';
+    };input.addEventListener('input',update);panel.addEventListener('input',update);panel.addEventListener('change',update);update();
+  }
+  function readEnrollment(root){
+    const panel=root?.querySelector('[data-youtube-enrollment]');if(!panel||panel.hidden)return undefined;
+    const captureScopes={videos:panel.querySelector('[name=yt_enroll_videos]').checked,shorts:panel.querySelector('[name=yt_enroll_shorts]').checked};
+    const evidence=panel.querySelector('[name=yt_enroll_evidence]')?.value.trim();
+    return {captureScopes,...(evidence?{publicRecord:{evidence,includeFuture:panel.querySelector('[name=yt_enroll_future]').checked}}:{})};
+  }
+  window.huibeiYouTubeEnrollment={markup:enrollmentMarkup,bind:bindEnrollment,read:readEnrollment};
   const avatarRequests=new Map();
   async function readPublicAvatar(thumbnail){
     const u=new URL(thumbnail.url),limit=2*1024*1024;

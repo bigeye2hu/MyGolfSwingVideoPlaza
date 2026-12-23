@@ -137,6 +137,51 @@ test('registered authors have both public catalogs followed automatically withou
     await assert.rejects(call('ClaimYouTubeDailySlot',{orgId,...other}),{code:'YOUTUBE_NOT_AUTHORIZED'});
 });
 
+test('new author enrollment saves capture preferences before handle resolution without manufacturing a public record',async()=>{
+    const orgId='test-org',key='enrollment-fixture',channelId='UC'+'n'.repeat(22),shorts={videos:false,shorts:true};
+    const f=await fixture({youtubeOrgId:orgId,linuxDiscoveryKey:key,automaticCatalogDiscovery:true,requireManagedYouTube:true});
+    const op=(name,p)=>f.call(name,p,f.owner.token);
+    const linux=(name,p={})=>f.call(name,{...p,orgId,discoveryKey:key},null);
+    const {coach}=await op('SaveCoach',{coach:{id:'new-channel',name:'New',externalLinks:[{platform:'youtube',url:'https://www.youtube.com/@NewFixture'}],youtubeEnrollment:{captureScopes:shorts}}});
+    assert.equal(Object.hasOwn(coach,'youtubeEnrollment'),false);
+    const {jobs}=await linux('LinuxDiscoveryHandles'),job=jobs.find(j=>j.coachId==='new-channel');
+    assert.ok(job);
+    assert.equal((await linux('LinuxDiscoveryResolveHandle',{...job,verifiedHandle:job.handle,channelId,channelUrl:'https://www.youtube.com/channel/'+channelId})).resolved,true);
+    const {config}=await op('GetYouTubeChannelConfig',{coachId:'new-channel'});
+    assert.deepEqual(config.captureScopes,shorts);
+    assert.deepEqual(config.discoveryScopes,shorts);
+    assert.equal(config.appHistoryGrant.shorts,false);
+    assert.equal((await f.rows('plaza_youtube_channels')).filter(row=>row.recordType==='enrollment').length,0);
+    const ownerRecord={captureScopes:shorts,publicRecord:{evidence:'synthetic verifiable channel record',includeFuture:true}};
+    const recorded={id:'recorded-channel',name:'Recorded',externalLinks:[{platform:'youtube',url:'https://www.youtube.com/channel/UC'+'r'.repeat(22)}],youtubeEnrollment:ownerRecord};
+    await assert.rejects(f.call('SaveCoach',{coach:recorded},f.manager.token),{code:'STAFF_FORBIDDEN'});
+    const {coach:saved}=await op('SaveCoach',{coach:recorded});
+    assert.equal(Object.hasOwn(saved,'youtubeEnrollment'),false);
+    const {config:approved}=await op('GetYouTubeChannelConfig',{coachId:'recorded-channel'});
+    assert.deepEqual(approved.discoveryScopes,shorts);
+    assert.equal(approved.appHistoryGrant.shorts,true);
+    assert.equal(approved.appHistoryGrant.includeFuture,true);
+    assert.equal(approved.appHistoryGrant.evidence,ownerRecord.publicRecord.evidence);
+    assert.equal((await f.rows('plaza_youtube_tasks')).length,0);
+});
+
+test('a long-reserved YouTube source with no delivery receipt is visible without changing slot ownership',async()=>{
+    const {f,call,grant,identity}=await youtubeFixture({requireManagedYouTube:true,automaticCatalogDiscovery:true});
+    await grant();
+    const op=(name,p={})=>f.call(name,p,f.owner.token),orgId='test-org';
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:1,startTime:'09:00',expectedRevision:0});
+    await op('RunDailyPlan',{requestId:'reserved-diagnostic'});
+    await call('HeartbeatYouTubeCollector',{orgId,ready:true,scanned:true,available:1});
+    assert.equal((await call('ClaimYouTubeDailySlot',{orgId,...identity})).permitted,true);
+    f.advance(61*60000);
+    const report=await op('GetDailyPlan',{includeItems:true});
+    assert.equal(report.day.items[0].phase,'reserved');
+    assert.equal(report.day.items[0].downloadReceiptOverdue,true);
+    assert.ok(report.day.items[0].reservedAt);
+    assert.equal(report.day.inFlight.youtube,1);
+    assert.equal(report.day.stalled.youtube,0);
+});
+
 test('Linux imports a requested channel avatar, backs off on failure and preserves a later manual avatar',async()=>{
     const orgId='test-org',key='avatar-fixture',channelId='UC'+'a'.repeat(22);
     let race=false,uploads=0;

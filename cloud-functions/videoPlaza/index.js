@@ -1737,6 +1737,21 @@ async function addCoach(coachData) {
         autoFillEnabled: coachData.autoFillEnabled === false ? false : true,
     };
 
+    if(coachData.youtubeEnrollment!==undefined){
+        const {prepareYouTubeEnrollment,writeYouTubeEnrollment}=require('./youtubeChannels');
+        const enrollment=prepareYouTubeEnrollment(coachData.youtubeEnrollment,coach.externalLinks,{role:'owner',accountId:'owner'});
+        const orgId=!!productionEnv&&databaseEnv===productionEnv?productionEnv:databaseEnv===process.env.PLAZA_YOUTUBE_STAGING_ENV?process.env.PLAZA_YOUTUBE_ORG_ID:'';
+        await contentWorkbench.ensureCollections();
+        return db.runTransaction(async tx=>{
+            const collection=tx.collection(COLLECTIONS.COACHES);
+            if((await collection.where({id:coach.id}).limit(1).get()).data.length)return {success:false,error:'教练 ID 已存在，请编辑原教练'};
+            const docId=crypto.randomUUID().replace(/-/g,'');
+            await collection.doc(docId).set(coach);
+            await writeYouTubeEnrollment(tx,orgId,coach.id,docId,enrollment);
+            return {success:true,coach};
+        });
+    }
+
     await db.collection(COLLECTIONS.COACHES).add(coach);
     return { success: true, coach };
 }

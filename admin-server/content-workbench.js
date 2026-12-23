@@ -873,6 +873,10 @@
     }
     const youtubeInput=$('#author-form [name=link_youtube_url]');
     youtubeInput.type='text';youtubeInput.placeholder='@账号、频道链接或 UC 频道 ID';
+    if(!id){
+      youtubeInput.closest('.form-grid').insertAdjacentHTML('afterend',window.huibeiYouTubeEnrollment.markup({owner:state.role==='owner'}));
+      window.huibeiYouTubeEnrollment.bind($('#author-form'),youtubeInput);
+    }
     dialog.showModal();
     $('#author-form').addEventListener('submit', async event => {
       event.preventDefault(); const form = event.target, values = new FormData(form), submit = $('button[type=submit]', form); submit.disabled = true; setFormError('#author-error', '');
@@ -886,6 +890,10 @@
             else if(!links.some(link=>link.platform==='youtube'&&link.url===url))throw new Error('请填写 YouTube @账号、频道主页或固定频道 ID。');
           }
           if(url||displayName)next.externalLinks.push({platform,url,displayName,label:{douyin:'抖音',wechat:'微信',bilibili:'哔哩哔哩',xiaohongshu:'小红书',youtube:'YouTube'}[platform]});
+        }
+        if(!author.id&&next.externalLinks.some(link=>link.platform==='youtube'&&link.url)){
+          const enrollment=window.huibeiYouTubeEnrollment.read(form);
+          if(enrollment)next.youtubeEnrollment=enrollment;
         }
         if(author.id&&window.huibeiYouTubeChannel.sameLinks(links,next.externalLinks))delete next.externalLinks;
         if (author.id && next.avatarURL === (author.avatarURL || '')) delete next.avatarURL;

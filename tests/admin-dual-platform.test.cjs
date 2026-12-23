@@ -33,6 +33,27 @@ function owner(t){
   };
   return {window,doc};
 }
+domTest('new coach form sends one capture selection and only an explicitly recorded public use record',async t=>{
+  const {window:w,doc}=owner(t),writes=[];
+  w.fetch=async(_url,options)=>{
+    const payload=JSON.parse(options.body);
+    if(payload.action==='addCoach')writes.push(payload);
+    else assert.equal(payload.action,'adminListCoaches');
+    return {json:async()=>({success:true,coaches:[]})};
+  };
+  w.openCoachModal();
+  doc.querySelector('#f_coachId').value='new';doc.querySelector('#f_coachName').value='New';
+  const field=doc.querySelector('#f_youtubeChannel');field.value='@fixture';field.dispatchEvent(new w.Event('input'));
+  const area=doc.querySelector('[data-youtube-enrollment]');assert.equal(area.hidden,false);
+  area.querySelector('[name=yt_enroll_videos]').checked=false;area.querySelector('[name=yt_enroll_shorts]').checked=true;
+  doc.querySelector('#modalConfirmBtn').click();await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual(writes[0].youtubeEnrollment,{captureScopes:{videos:false,shorts:true}});
+  w.openCoachModal();doc.querySelector('#f_coachId').value='recorded';doc.querySelector('#f_coachName').value='Recorded';
+  const field2=doc.querySelector('#f_youtubeChannel');field2.value='@recorded';field2.dispatchEvent(new w.Event('input'));
+  doc.querySelector('[name=yt_enroll_evidence]').value='synthetic recorded source';doc.querySelector('[name=yt_enroll_future]').checked=true;
+  doc.querySelector('#modalConfirmBtn').click();await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual(writes[1].youtubeEnrollment,{captureScopes:{videos:true,shorts:false},publicRecord:{evidence:'synthetic recorded source',includeFuture:true}});
+});
 domTest('coach table queues one missing channel avatar and keeps an existing manual avatar',async t=>{
   const {window:w,doc}=owner(t);
   const rows=[{...coaches[1],avatarURL:''},{...coaches[1],id:'other',avatarURL:'https://fixture.invalid/manual.jpg'}];
@@ -175,9 +196,11 @@ domTest('current batch distinguishes actual start, blocked sources and older ind
   assert.equal(current.querySelector('img'),null);
   assert.match(history.querySelector('summary').textContent,/历史独立批次.*01:24:20/);
   Object.assign(response.day.items[0],{phase:'verified',publishedAtDelivery:false,publicationIssue:'质量初筛未通过',qualityScore:28});
+  Object.assign(response.day.items[1],{phase:'reserved',taskState:'authorized',downloadReceiptOverdue:true});
   response.manualRun.state='running';response.manualRun.items=[];
   await w.huibeiDailyAutomation.mount(root,async()=>response);
   assert.match(root.textContent,/质量初筛未通过（初始评分 28 \/ 100）/);
+  assert.match(root.textContent,/领取超时 · 无上传回执/);
   assert.ok(root.querySelector('[data-daily-batch="independent"]'));
   assert.equal(root.querySelector('[data-daily="manual"]'),null);
 });

@@ -1929,7 +1929,8 @@ function openCoachModal(editId) {
     <div class="form-group">
       <label for="f_youtubeChannel">YouTube 博主频道</label>
       <input id="f_youtubeChannel" maxlength="512" value="${esc(youtube?.url || '')}" placeholder="例如 https://www.youtube.com/@louisgolf">
-      <div class="form-hint">填 @账号、主页链接或固定频道 ID。保存后自动纳入普通视频和 Shorts 目录，无须另开跟踪栏目。</div>
+      <div class="form-hint">填 @账号、主页链接或固定频道 ID，保存后自动解析。</div>
+      ${!isEdit?window.huibeiYouTubeEnrollment.markup({owner:true}):''}
     </div>
     <div class="form-group">
       <label for="f_youtubeDisplay">YouTube 展示账号</label>
@@ -2055,6 +2056,11 @@ function openCoachModal(editId) {
       badges: selectedBadges,
     };
 
+    if(!isEdit&&channel){
+      const enrollment=window.huibeiYouTubeEnrollment.read(document);
+      if(enrollment)payload.youtubeEnrollment=enrollment;
+    }
+
     try {
       if (isEdit) {
         if (payload.avatarURL === (c.avatarURL || '')) delete payload.avatarURL;
@@ -2071,6 +2077,7 @@ function openCoachModal(editId) {
       await loadCoaches();
     } catch (e) { toast(e.message, 'error'); }
   });
+  if(!isEdit)window.huibeiYouTubeEnrollment.bind(document,document.getElementById('f_youtubeChannel'));
   onCoachTierChange();
 }
 
@@ -3618,7 +3625,7 @@ function onDaemonTabEnter() {
 <script src="relationship-manager.js?v=20261003-roles"></script>
 <link rel="stylesheet" href="content-staff-admin.css?v=20261128-mobile">
 <link rel="stylesheet" href="daily-automation.css?v=20261222-extra-run">
-<script src="daily-automation.js?v=20261223-coach-avatar-v2"></script>
+<script src="daily-automation.js?v=20261223-enrollment"></script>
 <script src="content-staff-admin.js?v=20261220-windows-pair"></script>
 </body>
 </html>

@@ -67,6 +67,45 @@ function scopeFlags(value) {
     if (!value || kinds.some(k=>typeof value[k]!=='boolean')) throw fail('YOUTUBE_INPUT_INVALID','请分别指定普通视频和 Shorts');
     return {videos:value.videos,shorts:value.shorts};
 }
+function enrollmentSource(links) {
+    const youtube=(Array.isArray(links)?links:[]).filter(l=>l?.platform==='youtube'&&l.url);
+    if(youtube.length!==1)return null;
+    const handle=handleFromUrl(youtube[0].url);
+    if(handle)return new URL('/'+handle,'https://www.youtube.com').href;
+    const channelId=linkedChannel({externalLinks:youtube});
+    return channelId?'https://www.youtube.com/channel/'+channelId:null;
+}
+function prepareYouTubeEnrollment(input,links,{role,accountId,now=Date.now}={}) {
+    if(input===undefined)return undefined;
+    const sourceUrl=enrollmentSource(links);
+    if(!sourceUrl)throw fail('YOUTUBE_CHANNEL_UNSUPPORTED','请先登记有效的 YouTube 频道');
+    const captureScopes=scopeFlags(input?.captureScopes);
+    const enrollment={sourceUrl,captureScopes};
+    if(input.publicRecord!==undefined){
+        if(role!=='owner')throw fail('STAFF_FORBIDDEN','只有负责人可登记 App 公开使用范围');
+        const {evidence,includeFuture}=input.publicRecord||{};
+        if(typeof evidence!=='string'||!evidence.trim()||evidence.length>1000||typeof includeFuture!=='boolean'||!kinds.some(k=>captureScopes[k]))
+            throw fail('YOUTUBE_RIGHTS_EVIDENCE_REQUIRED','请记录所选栏目适用的公开使用依据及是否包含未来作品');
+        enrollment.publicRecord={...captureScopes,evidence:evidence.trim(),includeFuture,recordedAt:now(),recordedBy:accountId||'owner'};
+    }
+    return enrollment;
+}
+const enrollmentRef=(tx,orgId,coachId)=>tx.collection(YOUTUBE_COLLECTIONS.CONFIG).doc(key('enrollment',[orgId,coachId]));
+async function writeYouTubeEnrollment(tx,orgId,coachId,coachDocId,entry) {
+    if(!orgId)throw fail('YOUTUBE_DISABLED','部署未启用 YouTube 频道登记');
+    if(typeof coachId!=='string'||!coachId.trim()||coachId.length>160||typeof coachDocId!=='string'||!coachDocId)throw fail('YOUTUBE_COACH_INVALID','请选择有效的教练');
+    // Pending enrollment is private configuration, not a channel binding or a public coach field.
+    await enrollmentRef(tx,orgId,coachId).set({recordType:'enrollment',enrollmentOrgId:orgId,coachId,coachDocId,...entry});
+}
+async function channelEnrollment(tx,orgId,coach,channelId) {
+    if(!coach?._id)return null;
+    const entry=await get(enrollmentRef(tx,orgId,coach.id));
+    if(!entry||entry.recordType!=='enrollment'||entry.enrollmentOrgId!==orgId||entry.coachId!==coach.id||entry.coachDocId!==coach._id)return null;
+    if(entry.sourceUrl===enrollmentSource(coach.externalLinks))return entry;
+    const resolved=coach.youtubeHandleResolution;
+    if(resolved?.channelId===channelId&&entry.sourceUrl===resolved.sourceUrl&&linkedChannel(coach)===channelId)return entry;
+    return null;
+}
 function requireIdentity(id,kind) {
     if (typeof id!=='string' || !/^[\w-]{11}$/.test(id) || !kinds.includes(kind))
         throw fail('YOUTUBE_SOURCE_INVALID','来源作品编号或栏目无效');
@@ -74,15 +113,33 @@ function requireIdentity(id,kind) {
 function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uploadAvatar,catalogDemand,existingSource,discoverLinkedChannels=false,linuxDiscovery=false,automaticCatalogDiscovery=false}) {
     const configRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.CONFIG).doc(key(orgId,id));
     const taskRef=(tx,id)=>tx.collection(YOUTUBE_COLLECTIONS.TASKS).doc(key(orgId,id));
+    async function consumeEnrollment(tx,coachId) {
+        if(!automaticCatalogDiscovery)return;
+        const ref=enrollmentRef(tx,orgId,coachId);
+        const pending=await get(ref);
+        if(pending?.recordType==='enrollment'&&pending.enrollmentOrgId===orgId&&pending.coachId===coachId)await ref.remove();
+    }
     const discoveryScopes=c=>automaticCatalogDiscovery?(c.captureScopes||{videos:true,shorts:true}):c.scopes;
     function requireOrg(params) {
         if (!orgId) throw fail('YOUTUBE_DISABLED','部署未启用隔离的 YouTube 导入');
         if (params.orgId!==undefined && params.orgId!==orgId) throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
     }
-    function initialConfig(coachId,channelId) {
-        return {orgId,coachId,channelId,channelUrl:'https://www.youtube.com/'+(channels.get(channelId)||'channel/'+channelId),
+    async function initialConfig(tx,coachId,channelId,coach) {
+        const config={orgId,coachId,channelId,channelUrl:'https://www.youtube.com/'+(channels.get(channelId)||'channel/'+channelId),
             revision:0,scopes:{videos:discoverLinkedChannels,shorts:false},authorizedNew:off(),categoryId:'',
             grantEpoch:{videos:0,shorts:0},scopeEpoch:{videos:0,shorts:0}};
+        const enrollment=automaticCatalogDiscovery?await channelEnrollment(tx,orgId,coach,channelId):null;
+        if(!automaticCatalogDiscovery||!enrollment)return config;
+        config.captureScopes=scopeFlags(enrollment.captureScopes);
+        const record=enrollment.publicRecord;
+        if(record?.evidence?.trim()&&validTimestamp(record.recordedAt)&&record.recordedBy){
+            config.scopes=scopeFlags(record);
+            config.appHistoryGrant={...config.scopes,evidence:record.evidence,includeFuture:record.includeFuture===true};
+            config.historyEpoch={appHistoryGrant:Object.fromEntries(kinds.map(k=>[k,config.scopes[k]?1:0]))};
+            config.historyGrantedAt={appHistoryGrant:Object.fromEntries(kinds.filter(k=>config.scopes[k]).map(k=>[k,record.recordedAt]))};
+            config.historyUpdatedBy={appHistoryGrant:{accountId:record.recordedBy,at:record.recordedAt}};
+        }
+        return config;
     }
     async function coachBinding(tx,coachId,directory) {
         if (typeof coachId!=='string' || !coachId.trim() || coachId.length>160) throw fail('YOUTUBE_COACH_INVALID','请选择有效的教练');
@@ -99,7 +156,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const current=await get(configRef(tx,channelId));
         if (current && (current.orgId!==orgId||current.coachId!==coachId||current.channelId!==channelId))
             throw fail('YOUTUBE_BINDING_CONFLICT','这个频道已关联到另一位教练');
-        return {exists:!!current,config:current||initialConfig(coachId,channelId)};
+        return {exists:!!current,config:current||await initialConfig(tx,coachId,channelId,data[0])};
     }
     async function currentBinding(tx,channelId,directory) {
         if (!/^UC[\w-]{22}$/.test(channelId||'')) throw fail('YOUTUBE_CHANNEL_UNSUPPORTED','频道编号无效');
@@ -226,6 +283,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         const config={...c,scopes,authorizedNew,...(captureScopes?{captureScopes}:{}),categoryId,grantEpoch,scopeEpoch,...grants,historyEpoch,historyGrantedAt,historyUpdatedBy,
             revision:c.revision+1,updatedBy:actor.accountId,updatedAt:now()};
         await configRef(tx,c.channelId).set(config);
+        if(!exists)await consumeEnrollment(tx,c.coachId);
         return {success:true,config:presentConfig(config)};
     }
     async function register(tx,params,actor,manual,linux=false) {
@@ -274,7 +332,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
                 params.supportsEligibleScopes===true,null,params.catalogScopeKey);
             if(!demand)return {success:true,orgId,catalogResult:'quota_full'};
             if(demand.outsideGrant)return {success:true,orgId,catalogResult:'outside_grant'};
-            if(!binding.exists)await configRef(tx,c.channelId).set(c);
+            if(!binding.exists){await configRef(tx,c.channelId).set(c);await consumeEnrollment(tx,c.coachId);}
             await ref.set(task);
             return {success:true,orgId,catalogResult:'accepted',task:taskView(task,c)};
         }
@@ -297,7 +355,7 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
             task.verifiedAt=timestamp; task.verifiedBy=actor.accountId; task.grantEpoch=c.grantEpoch[kind];
             task.state=selection==='manual'||c.scopes[kind]&&c.authorizedNew[kind]?'authorized':'awaiting_rights';
         }
-        if (!binding.exists) await configRef(tx,c.channelId).set(c);
+        if (!binding.exists){await configRef(tx,c.channelId).set(c);await consumeEnrollment(tx,c.coachId);}
         await ref.set(task);
         return {success:true,task:taskView(task,c),duplicate:!!old};
     }
@@ -509,7 +567,8 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if(!saved){
             // Two different handles resolved concurrently can refer to the same UC ID.
             // Claim the same channel document transactionally with the coach link.
-            await configRef(tx,channelId).set(initialConfig(coach.id,channelId));
+            await configRef(tx,channelId).set(await initialConfig(tx,coach.id,channelId,coach));
+            await consumeEnrollment(tx,coach.id);
             return;
         }
         if(saved.coachId!==coach.id || saved.channelId!==channelId || saved.orgId!==orgId)
@@ -714,4 +773,4 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
     }
     return {handle,linuxAction,fillLinuxAvatar,authorizedVideo,canAutoPublishCatalog,markDraft,reportDelivery,usableCategory,searchScopes,revokedSources,runTasks};
 }
-module.exports={createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS};
+module.exports={createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS,prepareYouTubeEnrollment,writeYouTubeEnrollment};

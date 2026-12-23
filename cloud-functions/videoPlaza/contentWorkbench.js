@@ -8,7 +8,7 @@ const {createClassificationLearning,COLLECTIONS:LEARNING_COLLECTIONS,fingerprint
 const {VERSION:REPAIR_VERSION,ENTRIES:REPAIR_ALLOWLIST}=require('./mediaRepairAllowlist');
 const {createMediaHealthService,COLLECTIONS:HEALTH_COLLECTIONS}=require('./mediaHealth');
 const {createContentQuestions,COLLECTIONS:QUESTION_COLLECTIONS}=require('./contentQuestions');
-const {createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS}=require('./youtubeChannels');
+const {createYouTubeChannels,YOUTUBE_ACTIONS,YOUTUBE_COLLECTIONS,prepareYouTubeEnrollment,writeYouTubeEnrollment}=require('./youtubeChannels');
 const {createDailyPlan,dateAt,closeAt,isManualRun}=require('./dailyPlan');
 
 const COLLECTIONS = {
@@ -471,6 +471,8 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                         videoId:row.videoId||t?.videoId||t?.resultVideoId||'',updatedAt:Math.max(t?.updatedAt||0,t?.deliveryReceipt?.seenAt||0,row.updatedAt||0,row.reservedAt||0)||null,
                         publishedAtDelivery:typeof row.published==='boolean'?row.published:null,
                         ...(t?.deliveryReceipt?{deliveryReceipt:t.deliveryReceipt}:{}),
+                        ...(platform==='youtube'&&phase==='reserved'?{reservedAt:row.reservedAt||null,
+                            downloadReceiptOverdue:Number.isFinite(row.reservedAt)&&now()-row.reservedAt>=60*60000&&!(t?.deliveryReceipt?.seenAt>=row.reservedAt)}:{}),
                         ...(phase==='uploading'?{uploadRequestedAt:row.uploadRequestedAt||null,uploadStalled:row.uploadStalled===true}:{})};
                     if(platform==='douyin'){
                         item.taskStage=clean(t?.stage,80);
@@ -1593,6 +1595,11 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
         return authorizedTransaction(actor,'coach.edit',async (tx,actor)=>{
             const ref=tx.collection(TABLE.coaches).doc(current?._id||id),latest=await optional(ref);
             if(latest&&params.expectedRevision!==undefined)checkRevision(latest,params);
+            if(input.youtubeEnrollment!==undefined){
+                if(latest)throw fail('EDIT_CONFLICT','既有频道请在频道采集设置中调整');
+                const enrollment=prepareYouTubeEnrollment(input.youtubeEnrollment,patch.externalLinks,{role:actor.role,accountId:actor.accountId||actor.id,now});
+                await writeYouTubeEnrollment(tx,youtubeOrgId,id,id,enrollment);
+            }
             const saved={...(plain(latest)||{id,tier:'curated',badges:[],autoFillEnabled:false}),...patch,id,
                 revision:(Number(latest?.revision)||0)+1,updatedAt:now(),updatedBy:actor.accountId||actor.id};
             await ref.set(saved);await audit(tx,actor,'coach.save',id,latest,saved);
