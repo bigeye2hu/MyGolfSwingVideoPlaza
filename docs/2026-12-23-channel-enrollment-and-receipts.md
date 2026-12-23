@@ -11,3 +11,9 @@
 - 额外批次另有 10 条已领取，未完成交付。Windows 14:17 有心跳且在线，Linux 已完成目录检查。两批不共享配额；云端没有这四条首次上传回执，故具体下载/文件交接失败原因需核对 Windows 本地 `node station.mjs status` 和 `.collector/last-run.json` 的 download、local、workbench 阶段。不宜再追加批次堆积待处理来源。
 
 现场诊断为读取生产状态，本轮源码修改不触发下载或发布、不修改已登记频道的公开使用记录。
+
+## 上线回执
+
+- 北京时间 14:37 正式云函数回读 `index.js`、`contentWorkbench.js`、`youtubeChannels.js` 与 `98aba44` 一致，状态 Active，原运行配置摘要不变。管理页四个文件在正式 HTTPS 和 9527 两个入口均验证哈希。真实 Chrome 1440px/390px 合成数据界面检查无横向溢出。
+- 云函数及 Linux 共 297 项回归通过；管理页 16 项通过，余下 1 项为旧标题编辑的独立回归。生产只读查询已明确标出上述四条领取超时，Louis 和 MotHaiBa 的配置版本仍分别为 5 和 2，两个批次的目标未变，Windows 最新心跳仍正常。
+- 回退备份：Mac 私密 `channel-enrollment-20261223/before/`，静态 `/opt/admin-server-backups/channel-enrollment-20261223/before/`。新登记的待解析配置使用原私有集合中的独立键，回退旧版不会将其视为频道绑定。
