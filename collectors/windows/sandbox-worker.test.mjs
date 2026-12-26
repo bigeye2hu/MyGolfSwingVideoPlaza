@@ -71,15 +71,56 @@ test('run one guest job at a time, confirm once, import real-filename result and
 
 test('uncertain click: do not repeat, do not retarget another instance, and report prolonged ambiguity', ()=>{
   const f=fixture()
-  f.input.perform=()=>{throw Error('lost acknowledgment')}
+  f.input.perform=id=>{if(id===f.first)throw Error('lost acknowledgment');return {state:'submitted'}}
   assert.throws(f.scan,/lost acknowledgment/)
   assert.equal(f.durable()[f.first].phase,'paste_intent')
   f.see({state:'awaiting_client'})
   assert.equal(f.scan().state,'awaiting_client')
   f.durable()[f.first].since-=16*60000
   assert.equal(f.scan().state,'needs_reconcile')
+  f.see({state:'ready'})
+  assert.equal(f.scan().activeId,f.second)
   f.input.binding={sandboxId:'new',marker:'m2'}
   assert.equal(f.scan().state,'needs_reconcile')
+})
+
+test('an old confirm intent cannot starve ten later tasks, including after a restart',()=>{
+  const f=fixture()
+  const pending=[f.first,...Array.from({length:10},(_,i)=>'fixture'+String(i).padStart(4,'0'))]
+  f.input.pending=pending.map(id=>({id,url:'https://www.youtube.com/watch?v='+id,state:'awaiting_doremitech'}))
+  f.scan()
+  f.see({state:'choice'})
+  f.scan()
+  const old=structuredClone(f.durable()[f.first])
+  f.input.binding={sandboxId:'new',marker:'m2'}
+  for (const id of pending.slice(1)) {
+    f.see({state:'ready'})
+    const next=f.scan()
+    assert.equal(next.activeId,id)
+    assert.equal(next.state,'submitted')
+    assert.deepEqual(next.blocked.map(row=>row.id),[f.first])
+    assert.deepEqual(f.durable()[f.first],old)
+    f.see({state:'complete',filename:id+'.mp4'})
+    f.scan()
+    f.input.accepted.add('youtube:'+id)
+  }
+  assert.equal(f.scan().state,'needs_reconcile')
+  assert.equal(f.clicks.filter(c=>c.id===f.first).length,2)
+  assert.deepEqual(f.files.map(f=>f.id),pending.slice(1))
+})
+
+test('a blocked intent does not override guest safety checks or an active download',()=>{
+  const f=fixture()
+  f.scan()
+  f.input.binding={sandboxId:'new',marker:'m2'}
+  f.see({state:'waiting_other_job'})
+  assert.equal(f.scan().state,'waiting_other_job')
+  assert.equal(f.clicks.length,1)
+  f.see({state:'ready'})
+  assert.equal(f.scan().activeId,f.second)
+  f.see({state:'downloading'})
+  assert.equal(f.scan().activeId,f.second)
+  assert.equal(f.clicks.length,2)
 })
 
 test('paused, unbound, unauthorized, already enrolled and ambiguous windows do not submit', ()=>{

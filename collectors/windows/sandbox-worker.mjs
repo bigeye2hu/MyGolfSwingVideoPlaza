@@ -133,13 +133,12 @@ export function pendingCatalog(discovered, partners, localStatus, journal) {
 
 function currentCatalog(localStatus, journal) {
   if (readWorkbenchConfig(home)?.environment==='production') {
-    const managed=partnerMediaJobs(home)
-    for (const row of managed.values()) {
+    return [...partnerMediaJobs(home).values()].map(row=>{
       const source='youtube:'+row.id,history=localStatus.source_channels[source],attempt=journal[row.id]
       if ((history && history!==row.channelId) || (attempt && (attempt.channelId||channelId)!==row.channelId) ||
-          (!history && localStatus.source_ids.includes(source))) throw Error('视频的已保存频道与工作台任务不匹配')
-    }
-    return [...managed.values()]
+          (!history && localStatus.source_ids.includes(source))) return {...row,conflict:true}
+      return row
+    })
   }
   return pendingCatalog(read(path.join(home,'channel-state.json')), partnerMediaJobs(home), localStatus, journal)
 }
@@ -157,14 +156,27 @@ export function step({pending, accepted, binding, journal, inspect, perform, enr
   const todo = ids.filter(id => !accepted.has('youtube:' + id))
   // A file already bound to its source can finish settling while the next download starts.
   if (isPaused()) return {state:'paused'}
-  const id = todo.find(i => journal[i] && journal[i].phase !== 'enrolled') ||
-    todo.find(i => journal[i]?.phase !== 'enrolled')
-  if (!id) return todo.length ? {state:'waiting_local_check', activeId:todo[0]} : {state:'idle'}
-  const owner = pending.find(row=>row.id === id)?.channelId || channelId
-  if (!binding || !isLive(binding)) return waitingSandbox(id)
+  const remaining = todo.filter(i=>journal[i]?.phase!=='enrolled')
+  if (!remaining.length) return todo.length ? {state:'waiting_local_check', activeId:todo[0]} : {state:'idle'}
+  if (!binding || !isLive(binding)) return waitingSandbox(remaining[0])
   const key = binding.sandboxId + '/' + binding.marker
+  const blocked = []
+  const runnable = remaining.filter(id=>{
+    const job=journal[id]
+    const conflict=pending.find(row=>row.id===id)?.conflict
+    if (!conflict && !job?.blocked && (!job || job.binding===key)) return true
+    blocked.push({id,detail:conflict?'本地频道记录不匹配':job?.blocked || '上次提交属于另一沙盒，请核对成品后再重试'})
+    return false
+  })
+  const id = runnable.find(i=>journal[i]) || runnable[0]
+  if (!id) return {state:'needs_reconcile',activeId:blocked[0].id,detail:blocked[0].detail,blocked}
+  const owner = pending.find(row=>row.id === id)?.channelId || channelId
+  const result=advance({id,owner,key,journal,inspect,perform,enroll,persist,isPaused})
+  return blocked.length ? {...result,blocked:[...blocked,...(result.blocked||[])]} : result
+}
+
+function advance({id,owner,key,journal,inspect,perform,enroll,persist,isPaused}) {
   const job = journal[id]
-  if (job && job.binding !== key) return {state:'needs_reconcile', activeId:id, detail:'上次提交属于另一沙盒，请核对成品后再重试'}
   const seen = inspect(id)
   if (seen.state === 'complete') {
     enroll(id, seen.filename, owner)
@@ -173,8 +185,15 @@ export function step({pending, accepted, binding, journal, inspect, perform, enr
     return {state:'waiting_local_check', activeId:id}
   }
   if (seen.state === 'downloading') return {state:'downloading', activeId:id}
-  if (job && seen.state === 'awaiting_client' && Date.now() - (job.since || 0) > 15 * 60000)
-    return {state:'needs_reconcile', activeId:id, detail:'哆来咪尚未确认此前操作，需核对已绑定沙盒内的任务或画质窗口；已阻止重复点击'}
+  // Preserve the original intent. Only an explicit, verified retry may clear it.
+  const uncertain=job && (seen.state==='awaiting_client' || seen.state==='ready' && job.phase==='confirm_intent') &&
+    Date.now()-(job.since||0)>15*60000
+  if (uncertain || ['needs_reconcile','needs_file_check'].includes(seen.state)) {
+    const detail=seen.detail || '哆来咪尚未确认此前操作，需核对原任务；已阻止重复点击'
+    journal[id]={phase:'file_check',...job,binding:key,channelId:owner,blocked:detail}
+    persist()
+    return {state:'needs_reconcile',activeId:id,detail,blocked:[{id,detail}]}
+  }
   // Only the same live guest can positively report a button ready again: its
   // durable per-ID receipt and mutex rule out a prior click, even after a host crash.
   const confirm = seen.state === 'choice' && ['paste_intent','confirm_intent'].includes(job?.phase)
@@ -207,7 +226,7 @@ function probe(id) {
   const localStatus = local('status')
   const pending = currentCatalog(localStatus,read(checkpoint)?.jobs || {})
   const primarySource = state?.frontier.includes(id) || localStatus.source_channels['youtube:' + id] === channelId
-  if (!validId.test(id || '') || !(primarySource || pending.some(row => row.id===id))) {
+  if (!validId.test(id || '') || pending.some(row=>row.id===id && row.conflict) || !(primarySource || pending.some(row => row.id===id))) {
     throw Error('仅能核对当前授权频道已识别的来源 ID')
   }
   const binding = checkedBinding(read(path.join(home,'sandbox-binding.json')))
@@ -251,7 +270,7 @@ function enrollCompleted(binding, id, filename, owner) {
 
 export function releaseAttempt({id, accepted, binding, job, liveIds, manual, inspect, reconcile, clear, adopt}) {
   if (accepted) return {state:'already_enrolled', activeId:id}
-  if (!binding || !job || !['paste_intent','confirm_intent'].includes(job.phase)) throw Error('没有已绑定的待核对提交')
+  if (!binding || !job || !['paste_intent','confirm_intent','file_check'].includes(job.phase)) throw Error('没有已绑定的待核对提交')
   const [old, oldMarker] = job.binding.split('/')
   const current = binding.sandboxId.toLowerCase()
   if (!liveIds.includes(current)) throw Error('新的绑定实例尚未就绪')
@@ -276,7 +295,7 @@ function retry(id, flag) {
   const accepted = localStatus.source_ids.includes('youtube:' + id)
   if (accepted) return {state:'already_enrolled', activeId:id}
   const entry = pending.find(r=>r.id===id && r.url==='https://www.youtube.com/watch?v='+id && r.state==='awaiting_doremitech')
-  if (!entry) throw Error('此 ID 未在授权待下载清单中')
+  if (!entry || entry.conflict) throw Error('此 ID 未在授权待下载清单中或频道不匹配')
   const binding = checkedBinding(read(path.join(home,'sandbox-binding.json')))
   const result = releaseAttempt({id, accepted, binding, job:data.jobs[id], liveIds:liveSandboxIds(),
     manual:flag === '--checked-empty', inspect:() => guest(binding,id,'inspect'),

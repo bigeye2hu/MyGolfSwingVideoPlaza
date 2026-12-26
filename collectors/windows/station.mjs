@@ -80,6 +80,7 @@ function status() {
       needs_file_check:'请核对沙盒里的成品路径',not_clicked:'窗口发生变化，下轮再检查',worker_error:'沙盒检查出错',
       busy:'沙盒正忙',paused:'已暂停'}[download.state] || download.state) +
     (download.activeId ? '　' + download.activeId : '') + (download.detail ? '　' + download.detail : ''))
+  for (const row of download?.blocked||[]) console.log('单条已隔离　'+row.id+'　'+row.detail)
   for (const row of pending.slice(0, 10)) console.log('  ' + row.title + '  ' + row.url)
   if (channel.gap) console.log('频道补扫需核对　' + channel.gap.detail)
   const cloud=call('workbench-sync.mjs','status')
