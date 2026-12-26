@@ -1968,8 +1968,10 @@ async function updateScore(videoId) {
 
 async function sendDailyShortfall(day) {
     const subject='挥呗视频广场 '+day.date+' 采集缺额 '+day.shortfall+' 条';
+    const publicTarget=day.completionPolicy==='published_total';
+    const done=publicTarget?day.targetCompleted:day.completed;
     const text=[day.date+' 北京时间 22:00 结算','每日目标 '+(day.goal.douyin+day.goal.youtube)+' 条',
-        '已完成：抖音 '+day.completed.douyin+' 条，YouTube '+day.completed.youtube+' 条',
+        (publicTarget?'App 已公开':'已完成')+'：抖音 '+done.douyin+' 条，YouTube '+done.youtube+' 条',
         '处理中：抖音 '+day.inFlight.douyin+' 条，YouTube '+day.inFlight.youtube+' 条',
         '缺额 '+day.shortfall+' 条。次日按原定目标执行。'].join('\n');
     const result=await sendAdminNotification(subject,undefined,{text,messageId:'<plaza-daily-'+day.date+'@mygolfai.com.cn>'});

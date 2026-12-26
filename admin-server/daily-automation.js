@@ -9,6 +9,8 @@
   const states = {waiting:'等待启动', running:'执行中', settled:'已结算', not_run:'今日未运行'};
   const sum = counts => kinds.reduce((n, [key]) => n + Number(counts?.[key] || 0), 0);
   const targetCounts = day => day?.targetCompleted || day?.completed;
+  const publishedTotal = batch => batch?.completionPolicy === 'published_total';
+  const publicCount = counts => kinds.every(([key])=>Number.isInteger(counts?.[key])) ? sum(counts) : null;
   const goalReached = day => !!day?.didRun && (Number.isInteger(day.shortfall) ? day.shortfall===0 :
     (sum(day.goal) > 0 && kinds.every(([key]) => (targetCounts(day)?.[key] || 0) >= (day.goal[key] || 0))));
   const beijing = date => new Date(date).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai', hour12:false});
@@ -38,23 +40,33 @@
 
   function historySummary(recentDays) {
     if (!recentDays?.length) return '';
-    const rows = recentDays.map(day => '<tr><th scope="row">' + escape(day.date) + '</th><td>' +
-      escape(sum(day.goal)) + '</td><td>' + escape(day.completed?.douyin ?? 0) + '</td><td>' +
-      escape(day.completed?.youtube ?? 0) + '</td><td>' + escape(day.shortfall ?? 0) + '</td><td>' +
-      escape(noticeLabels[day.notice] || day.notice || '无需通知') + '</td></tr>').join('');
+    const rows = recentDays.map(day => {
+      const usePublic = publishedTotal(day);
+      const values = usePublic ? day.settlement?.published || day.published : day.completed;
+      const shortfall = usePublic ? day.settlement?.shortfall ?? day.shortfall : day.shortfall;
+      return '<tr><th scope="row">' + escape(day.date) + '</th><td>' + escape(sum(day.goal)) + '</td><td>' +
+        (usePublic ? 'App 已公开' : '已验素材') + '</td><td>' + escape(values?.douyin ?? '—') + '</td><td>' +
+        escape(values?.youtube ?? '—') + '</td><td>' + escape(shortfall ?? '—') + '</td><td>' +
+        escape(noticeLabels[day.notice] || day.notice || '无需通知') + '</td></tr>';
+    }).join('');
     return '<details><summary>最近结算记录</summary><table class="daily-table"><thead><tr><th>日期</th><th>目标</th>' +
-      '<th>抖音已验素材</th><th>YouTube 已验素材</th><th>缺额</th><th>邮件</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
+      '<th>数量口径</th><th>抖音</th><th>YouTube</th><th>缺额</th><th>邮件</th></tr></thead><tbody>' + rows + '</tbody></table></details>';
   }
 
   function platformTable(totals, caption) {
     const cards = kinds.map(([key,name])=>{
-      const publicationTarget=key==='youtube'&&totals.youtubePublicationTarget===true;
-      const goal=totals.goal?.[key],done=targetCounts(totals)?.[key],pct=goal>0&&Number.isFinite(done)?Math.min(100,Math.max(0,Math.round(done/goal*100))):0;
+      const byTotal=publishedTotal(totals);
+      const publicationTarget=byTotal || key==='youtube'&&totals.youtubePublicationTarget===true;
+      const preferred=totals.goal?.[key],goal=byTotal ? totals.allocated?.[key] ?? preferred : preferred;
+      const done=byTotal ? totals.published?.[key] : targetCounts(totals)?.[key];
+      const pct=goal>0&&Number.isFinite(done)?Math.min(100,Math.max(0,Math.round(done/goal*100))):0;
       const stalled=totals.stalled?.[key]||0,processing=Number.isFinite(totals.inFlight?.[key])?Math.max(0,totals.inFlight[key]-stalled):'—';
-      const metrics=[[publicationTarget?'发布目标':'目标',goal??'—'],['处理中',processing],['已验素材',totals.completed?.[key]??'—'],['已发布',totals.published?.[key]??'—']];
+      const goals=byTotal ? [['来源偏好',preferred??'—'],['当前名额',goal??'—']] : [[publicationTarget?'发布目标':'目标',goal??'—']];
+      const metrics=[...goals,['处理中',processing],['已验素材',totals.completed?.[key]??'—'],['已发布',totals.published?.[key]??'—']];
       return '<div class="daily-platform"><div class="daily-platform-head"><strong><span class="daily-platform-dot '+key+'"></span>'+name+'</strong><span>'+escape(goal===0?'未安排':goal==null?'未启动':pct+'%')+'</span></div>'+
         '<div class="daily-progress" role="progressbar" aria-label="'+name+(publicationTarget?' 发布完成率':' 素材完成率')+'" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+pct+'%"></span></div>'+
         '<div class="daily-metrics">'+metrics.map(([label,value])=>'<div><span>'+label+'</span><strong>'+escape(value)+'</strong></div>').join('')+'</div>'+
+        (byTotal&&goal>preferred?'<small class="daily-catalog-count">含 '+escape(goal-preferred)+' 条跨平台补位名额</small>':'')+
         (key==='youtube'?'<small class="daily-catalog-count">候选来源 '+escape(totals.catalogSelected??'—')+' 条'+(stalled?' · 上传超时 '+stalled+' 条':'')+'</small>':'')+'</div>';
     }).join('');
     const legacyCount = totals.legacySubstitutionCount;
@@ -80,8 +92,10 @@
       return good('素材检查通过',item.publishedAtDelivery===true?'交付时已发布':item.publishedAtDelivery===false?'交付时未公开'+score:'旧回执未记录公开状态');
     }
     if(item.mediaState==='failed')return warn('素材检查失败','素材检查未通过，需查看对应视频任务。');
+    if(item.checkStalled)return warn('云端检查超时','已保留云端素材，其他作品可以补足本批缺额。');
     if(item.phase==='checking')return neutral('已入库，检查中','等待素材校验及分类结果。');
     const delivery=item.platform==='youtube'?item.deliveryReceipt:null;
+    if(item.downloadIssue==='reservation_timed_out')return warn('下载领取超时','一小时未收到新的下载进度，其他作品可以补位。');
     if(item.downloadIssue==='needs_reconcile')return warn('单条已隔离','上次提交需要核对，已允许其他作品补位。');
     if(item.phase==='reserved'&&delivery?.seenAt>=item.reservedAt){
       const progress={download_queued:'下载排队中',download_submitted:'已提交哆来咪',downloading:'正在下载'};
@@ -134,11 +148,14 @@
     const active = day || {};
     const goal = active.goal ? sum(active.goal) : settings.douyinCount + settings.youtubeCount;
     const publicationTarget=active.youtubePublicationTarget===true&&active.goal?.youtube>0;
-    const confirmed=publicationTarget&&!active.goal.douyin?(active.targetCompleted?.youtube??active.published?.youtube??0):
+    const byTotal=publishedTotal(active);
+    const confirmed=byTotal?(publicCount(active.published)??'—'):publicationTarget&&!active.goal.douyin?(active.targetCompleted?.youtube??active.published?.youtube??0):
       active.didRun&&Number.isInteger(active.shortfall)?Math.max(0,goal-active.shortfall):sum(targetCounts(active));
-    const latePublished=active.settlement?Math.max(0,(active.targetCompleted?.youtube||0)-(active.settlement.targetCompleted?.youtube||0)):0;
-    const progressLabel=publicationTarget?(active.goal.douyin>0?'今日目标进度':'今日 YouTube 已发布'):'今日已验素材';
-    const progressNote=publicationTarget?(active.goal.douyin>0?'抖音验收 · YouTube 发布':'已验素材 '+(active.completed?.youtube||0)+' 条'):'不等于 App 已发布';
+    const nowPublished=byTotal?publicCount(active.published):active.targetCompleted?.youtube;
+    const settledPublished=byTotal?publicCount(active.settlement?.published):active.settlement?.targetCompleted?.youtube;
+    const latePublished=Number.isFinite(nowPublished)&&Number.isFinite(settledPublished)?Math.max(0,nowPublished-settledPublished):0;
+    const progressLabel=byTotal?'今日 App 已公开':publicationTarget?(active.goal.douyin>0?'今日目标进度':'今日 YouTube 已发布'):'今日已验素材';
+    const progressNote=byTotal?'抖音与 YouTube 合计':publicationTarget?(active.goal.douyin>0?'抖音验收 · YouTube 发布':'已验素材 '+(active.completed?.youtube||0)+' 条'):'不等于 App 已发布';
     let status = !settings.revision ? '待启用' : !settings.enabled ? '已暂停' :
       active.state === 'running' && goalReached(active) ? '今日目标已达成' : states[active.state] || '等待启动';
     if(settings.enabled&&active.state==='running'&&!goalReached(active)&&sum(active.inFlight)===sum(active.stalled)&&response.itemsStatus==='available'){
@@ -216,8 +233,10 @@
       const validCounts = [douyinCount, youtubeCount].every(n => Number.isInteger(n) && n >= 0 && n <= 200);
       const rangeError = validCounts && (total < 1 || total > 200) ? '两个平台合计应为 1 至 200 条。' : '';
       fields.youtubeCount.setCustomValidity(rangeError);
-      part('count-hint').textContent = rangeError || (validCounts ?
-        '每日共 ' + total + ' 条。填 0 可跳过该平台，缺额保留在原平台。' : '请为每个平台填写 0 至 200 的整数。');
+      const totalFirst=current?.dailyCompletionPolicy==='published_total' || publishedTotal(current?.day);
+      const countHint=totalFirst ? '每日以 App 公开 ' + total + ' 条为目标。以上数量为来源偏好。Windows 离线或 YouTube 候选不足时，已启用的抖音采集可补缺。' :
+        '每日共 ' + total + ' 条。填 0 可跳过该平台，缺额保留在原平台。';
+      part('count-hint').textContent = rangeError || (validCounts ? countHint : '请为每个平台填写 0 至 200 的整数。');
       return validCounts && !rangeError;
     }
 
@@ -237,7 +256,7 @@
         !current.settings.revision?'请先保存一份每日计划。':
         activeExtra?'当前额外批次正在执行，完成后可再追加。':
         !targetValid?'两平台额外数量合计须为 1 至 200 条。':
-        '本次额外 '+(target.douyinCount+target.youtubeCount)+' 条，不修改或消耗 '+current.settings.startTime+' 的每日计划。';
+        '本次额外 '+(target.douyinCount+target.youtubeCount)+' 条，严格按平台条数执行，独立于 '+current.settings.startTime+' 的每日计划。';
       // A pause must remain available even when a form edit is unfinished.
       part('toggle').textContent = current.settings.enabled ? '暂停自动采集' :
         current.settings.revision ? '恢复自动采集' : '启用每日计划';

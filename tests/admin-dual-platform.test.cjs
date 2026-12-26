@@ -170,6 +170,37 @@ domTest('YouTube publication target stays incomplete even after the material quo
   assert.match(root.textContent,/22:00 结算时缺额 2 条 · 结算后已补发 3 条/);
 });
 
+domTest('daily public total shows the source preference, fallback allocation and only public completions',async t=>{
+  const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,root=w.document.querySelector('#daily');
+  w.eval(source('daily-automation.js'));
+  const settings={revision:1,enabled:true,douyinCount:2,youtubeCount:10,startTime:'04:00'};
+  const response={settings,dailyCompletionPolicy:'published_total',independentRunSupported:true,windowsOnline:false,
+    day:{date:'2026-12-27',didRun:true,state:'running',completionPolicy:'published_total',youtubePublicationTarget:true,
+      goal:{douyin:2,youtube:10},allocated:{douyin:6,youtube:6},completed:{douyin:7,youtube:8},published:{douyin:6,youtube:6},
+      targetCompleted:{douyin:6,youtube:6},shortfall:0},recentDays:[]};
+  await w.huibeiDailyAutomation.mount(root,async()=>response);
+  assert.match(root.querySelector('.daily-overview').textContent,/今日目标已达成.*今日 App 已公开12 \/ 12/);
+  const [douyin,youtube]=root.querySelectorAll('.daily-platform');
+  assert.match(douyin.textContent,/来源偏好2当前名额6.*已发布6.*含 4 条跨平台补位名额/);
+  assert.match(youtube.textContent,/来源偏好10当前名额6.*已发布6/);
+  assert.match(root.querySelector('[data-daily=count-hint]').textContent,/App 公开 12 条.*来源偏好/);
+  assert.match(root.querySelector('[data-daily=run-hint]').textContent,/严格按平台/);
+  response.day={...response.day,state:'settled',published:{douyin:7,youtube:6},
+    settlement:{published:{douyin:6,youtube:5},shortfall:1}};
+  response.recentDays=[response.day,{date:'2026-12-25',goal:{douyin:1,youtube:1},completed:{douyin:1,youtube:0},shortfall:1}];
+  await w.huibeiDailyAutomation.mount(root,async()=>response);
+  assert.match(root.querySelector('.daily-overview').textContent,/今日 App 已公开13 \/ 12/);
+  assert.match(root.textContent,/结算时缺额 1 条 · 结算后已补发 2 条/);
+  const history=Array.from(root.querySelectorAll('[data-daily=history] tbody tr'),r=>Array.from(r.cells,c=>c.textContent));
+  assert.deepEqual(history[0].slice(1,6),['12','App 已公开','6','5','1']);
+  assert.deepEqual(history[1].slice(1,6),['2','已验素材','1','0','1']);
+  response.day={goal:{douyin:2,youtube:10},completionPolicy:'published_total',published:{douyin:2,youtube:null}};
+  await w.huibeiDailyAutomation.mount(root,async()=>response);
+  assert.match(root.querySelector('.daily-overview').textContent,/今日 App 已公开— \/ 12/);
+});
+
 domTest('current batch distinguishes actual start, blocked sources and older independent history',async t=>{
   const dom=new JSDOM('<div id="daily"></div>',{url:'https://fixture.invalid',runScripts:'outside-only'});
   t.after(()=>dom.window.close());

@@ -507,6 +507,83 @@ test('automatic classification retry reuses verified VOD after settlement, prese
         assert.equal(plan.day.settlement.shortfall,1);
     }
 });
+test('a late verification, import or classification callback keeps its verified asset private when the scheduled publication budget is full',async t=>{
+    for(const last of ['youtube verification','douyin import','youtube classification'])await t.test(last,async()=>{
+        const {f,call,identity,params}=await youtubeFixture({automaticCatalogDiscovery:true,coverURL:'https://example.invalid/youtube.jpg'});
+        const op=(name,p={})=>f.call(name,p,f.owner.token);
+        const videos={videos:true,shorts:false};
+        await f.db.collection('plaza_coaches').doc('coach').update({autoFillEnabled:true,externalLinks:[
+            {platform:'youtube',url:'https://www.youtube.com/channel/'+identity.channelId},
+            {platform:'douyin',url:'https://www.douyin.com/user/sec-one'}]});
+        await op('SaveYouTubeChannelConfig',{coachId:'coach-one',expectedRevision:0,scopes:videos,authorizedNew:{videos:false,shorts:false},
+            categoryId:'',appHistoryGrant:{...videos,evidence:'fixture public grant'}});
+        const settings={enabled:true,startTime:'08:00',douyinCount:1,youtubeCount:1};
+        await op('SaveDailyPlan',{...settings,expectedRevision:0});
+        const beat=(available=1)=>call('HeartbeatYouTubeCollector',{orgId:'test-org',ready:true,scanned:true,available});
+        await beat();await f.service.dailyTick();
+        const {day}=await op('GetDailyPlan');
+        assert.equal(day.completionPolicy,'published_total');
+        const douyinSource='123456789';
+        const author=await f.worker('ClaimTask');
+        assert.equal(author.task.kind,'author');
+        await f.worker('UpdateTask',{taskId:author.task.taskId,leaseToken:author.leaseToken,status:'completed',checkpoint:{secUid:'sec-one'},
+            enqueueVideos:[{sourceVideoId:douyinSource,videoInfo:{cover_url:'https://example.invalid/douyin.jpg'}}]});
+        const douyin=await f.worker('ClaimTask');
+        assert.equal(douyin.task.dailyDate,day.date);
+        await beat(0);
+        const discovery=await call('ConfirmYouTubeDiscovery',{...identity,kind:'videos',title:params.title,configRevision:1,
+            runId:day.date,sourcePublishedBy:f.now()-86400000,supportsCatalogSampling:true,supportsChannelSequence:true,selection:'catalog',catalogOrder:'channel_sequence'});
+        assert.equal(discovery.task?.state,'authorized',JSON.stringify(discovery));
+        await beat();
+        assert.equal((await call('ClaimYouTubeDailySlot',{...identity,orgId:'test-org'})).permitted,true);
+        await call('GetYouTubeUploadSignature');
+        const {video:draft}=await call('CommitYouTubeDraft',{...params,categoryId:''});
+        const verification=await f.worker('ClaimTask');
+        assert.equal(verification.task.kind,'verify_media');
+        const ref={taskId:verification.task.taskId,leaseToken:verification.leaseToken};
+        const {mediaTarget,asset}=await f.worker('ResolveTaskMedia',ref);
+        const keepYoutube=last==='douyin import';
+        // Both media are already being processed when the operator reduces today's target.
+        await op('SaveDailyPlan',{...settings,douyinCount:1,youtubeCount:0,expectedRevision:1});
+        const finishDouyin=()=>f.importDraft(douyin,{title:'推杆距离练习',sourceAwemeId:douyinSource,vodFileId:'douyin-file',coachId:'coach-one',
+            sourceAuthorId:'sec-one',categoryId:'slice',qualityReview:{qualityScore:78,source:'heuristic'}});
+        const predictionFor=async taskId=>(await f.worker('RecordClassificationPrediction',{prediction:{taskId,videoId:draft.videoId,
+            sourceIdentity:'youtube:'+identity.sourceVideoId,assetIdentity:params.vodFileId,categoryId:'slice',model:'fixture',promptVersion:'classification-v3-youtube-leaves'}})).prediction.predictionId;
+        const finishYoutube=async withCategory=>f.worker('UpdateTask',{...ref,status:'completed',
+            ...(withCategory?{youtubePredictionId:await predictionFor(ref.taskId)}:{}),
+            youtubeQualityReview:{qualityScore:80,qualityStatus:'standard',source:'llm',reason:'fixture'},
+            checkpoint:{mediaIntegrity:f.proofFor(mediaTarget),verifiedAsset:asset}});
+        let douyinResult;
+        if(keepYoutube){
+            await finishYoutube(true);
+            douyinResult=await finishDouyin();
+        }else if(last==='youtube verification'){
+            douyinResult=await finishDouyin();
+            await finishYoutube(true);
+        }else{
+            await finishYoutube(false);
+            douyinResult=await finishDouyin();
+            const retry=await f.worker('ClaimTask',{workerCapabilities:['youtube_classify_retry_v1']});
+            assert.equal(retry.task.kind,'youtube_classify');
+            await f.worker('UpdateTask',{taskId:retry.task.taskId,leaseToken:retry.leaseToken,status:'completed',youtubePredictionId:await predictionFor(retry.task.taskId)});
+        }
+        const rows=await f.rows('plaza_videos');
+        assert.equal(rows.length,2);
+        assert.equal(rows.filter(isPublicVideo).length,1);
+        const yt=rows.find(v=>v.videoId===draft.videoId);
+        const dy=rows.find(v=>v.videoId===douyinResult.video.videoId);
+        assert.equal(isPublicVideo(yt),keepYoutube);assert.equal(isPublicVideo(dy),!keepYoutube);
+        assert.equal(yt.vodFileId,params.vodFileId);assert.equal(dy.vodFileId,'douyin-file');
+        assert.equal(yt.categoryId,'slice');assert.equal(yt.youtubeClassificationStatus,'ai');
+        for(const row of rows)assert.equal(row.mediaIntegrity.status,'verified');
+        assert.match(keepYoutube?douyinResult.task.publicationIssue:yt.publicationIssue,/公开名额/);
+        const final=(await op('GetDailyPlan')).day;
+        assert.deepEqual(final.published,{douyin:keepYoutube?0:1,youtube:keepYoutube?1:0});
+        assert.deepEqual(final.completed,{douyin:1,youtube:1});
+        assert.equal(final.shortfall,0);
+    });
+});
+
 test('verified classified YouTube media without a cover waits for automatic VOD cover generation',async()=>{
     let requests=0;
     const {f,call,identity,params,setCover}=await youtubeFixture({automaticCatalogDiscovery:true,
@@ -906,7 +983,7 @@ test('an offline Windows station keeps its quota; Linux cannot take a legacy que
     assert.equal((await f.worker('ClaimTask')).task,null);
     await assert.rejects(f.call('TriggerSchedule',{},owner),{code:'DAILY_PLAN_MANAGED'});
 });
-test('daily tick honors configured time and does not lend a missing Douyin slot to YouTube',async()=>{
+test('daily tick honors configured time and fills a missing Douyin slot with an available YouTube source',async()=>{
     const {f,grant,call,identity}=await youtubeFixture();await grant();
     const op=(name,p={})=>f.call(name,p,f.owner.token);
     await op('SaveDailyPlan',{enabled:true,total:2,youtubePercent:50,startTime:'08:05',expectedRevision:0});
@@ -916,12 +993,12 @@ test('daily tick honors configured time and does not lend a missing Douyin slot 
     assert.equal((await op('GetDailyPlan')).day.state,'running');
     await call('HeartbeatYouTubeCollector',{orgId:'test-org',ready:true,scanned:true,available:2});
     await f.service.dailyTick();
-    assert.deepEqual((await op('GetDailyPlan')).day.allocated,{douyin:1,youtube:1});
+    assert.deepEqual((await op('GetDailyPlan')).day.allocated,{douyin:0,youtube:2});
     assert.equal((await call('ClaimYouTubeDailySlot',{...identity,orgId:'test-org'})).permitted,true);
     await f.call('SelectYouTubeVideo',{coachId:'coach-one',sourceVideoId:'AbcDef01234',kind:'videos'},f.manager.token);
     const second={channelId:identity.channelId,sourceVideoId:'AbcDef01234'};
     await call('ConfirmYouTubeDiscovery',{...second,kind:'videos',title:'Second source',configRevision:1});
-    assert.equal((await call('ClaimYouTubeDailySlot',{...second,orgId:'test-org'})).permitted,false);
+    assert.equal((await call('ClaimYouTubeDailySlot',{...second,orgId:'test-org'})).permitted,true);
 });
 test('22:00 shortfall emits one notification for the frozen day across timer retries and restarts',async()=>{
     const mails=[],f=await fixture({sendShortfall:async day=>{mails.push(day);}});

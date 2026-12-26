@@ -472,6 +472,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                         publishedAtDelivery:typeof row.published==='boolean'?row.published:null,
                         ...(t?.deliveryReceipt?{deliveryReceipt:t.deliveryReceipt}:{}),
                         ...(row.downloadIssue?{downloadIssue:row.downloadIssue}:{}),
+                        ...(row.checkStalled?{checkStalled:true}:{}),
                         ...(platform==='youtube'&&phase==='reserved'?{reservedAt:row.reservedAt||null,
                             downloadReceiptOverdue:Number.isFinite(row.reservedAt)&&now()-row.reservedAt>=60*60000&&!(t?.deliveryReceipt?.seenAt>=row.reservedAt)}:{}),
                         ...(phase==='uploading'?{uploadRequestedAt:row.uploadRequestedAt||null,uploadStalled:row.uploadStalled===true}:{})};
@@ -775,6 +776,14 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
         await audit(tx,actor,'video.publishImport',saved.videoId,current,saved);
         return saved;
     }
+    async function automaticPublicationIssue(tx,video,runId,platform,sourceId) {
+        const issue=await importPublishIssue(tx,video);
+        if(issue)return issue;
+        // The matching publication receipt is written in this same transaction.
+        // A late upload can keep its cloud asset even when a replacement won the last seat.
+        if(!await daily.canPublish(tx,runId,platform,sourceId,video.videoId))return '本批没有可用的公开名额，已保留成片';
+        return '';
+    }
     async function finishCatalogPublication(tx,task,existing,video,review) {
         const origin=existing.youtubeImport;
         if (!origin?.autoPublishCatalog || !origin.privateReviewOnly ||
@@ -794,7 +803,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
             qualityStatus:review.qualityStatus,source:review.source,reason:clean(review.reason,200),evidence:'title_description'}};
         if (!await youtubeChannels.usableCategory(tx,video.categoryId)) return hold('缺有效二级分类');
         const cleared={...video,youtubeImport:{...origin,privateReviewOnly:false}};
-        const issue=await importPublishIssue(tx,cleared);
+        const issue=await automaticPublicationIssue(tx,cleared,origin.dailyDate,'youtube',origin.sourceVideoId);
         if (issue)return hold(issue);
         return publishImportIn(tx,task.videoDocumentId,cleared,
             {id:'content_worker',displayName:'YouTube 自动采集',role:'worker'},'youtube_catalog');
@@ -1106,7 +1115,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                     qualityStatus:review.qualityStatus,source:review.source,reason:clean(review.reason,200),evidence:'title_description'};
             }
             const cleared={...video,youtubeImport:{...video.youtubeImport,privateReviewOnly:false}};
-            const issue=await importPublishIssue(tx,cleared);
+            const issue=await automaticPublicationIssue(tx,cleared,existing.youtubeImport.dailyDate,'youtube',existing.sourceVideoId);
             const waitCover=issue==='缺标题或封面'&&!httpURL(video.coverURL)&&current.attempts<5;
             if(waitCover){
                 video.publicationIssue='等待自动生成封面';video.youtubeAutomaticRetryRevision=video.revision;
@@ -1240,7 +1249,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                 channelId,kind:grant.kind,sourceVideoId,vodFileId,sha256,bytes,seconds,
                 ...(grant.autoPublishCatalog===true?{autoPublishCatalog:true}:{}),...(dailyDate?{dailyDate}:{})}});
             await youtubeChannels.markDraft(tx,grant,result.video.videoId);
-            await daily.progress(tx,dailyDate,'youtube',sourceVideoId,'checking',result.video.videoId);
+            await daily.progress(tx,dailyDate,'youtube',sourceVideoId,'checking',result.video.videoId,undefined,result.video.mediaVerificationTaskId);
             return present(result.video,result.duplicate);
         });
     }
@@ -1288,8 +1297,9 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
             (c.externalLinks||[]).some(l=>l.platform==='douyin'&&/^https?:/.test(l.url||'')));
         const dispatch=tx=>async({settings,day})=>{
             if(!settings.enabled||day.state!=='running')return;
-            const snapshot=daily.view(day);
-            if(day.allocated.douyin<=snapshot.completed.douyin+snapshot.inFlight.douyin)return;
+            const snapshot=daily.view(day,now());
+            const remaining=day.allocated.douyin-snapshot.targetCompleted.douyin-snapshot.inFlight.douyin;
+            if(remaining<=0)return;
             if(!await daily.allowsDouyin(tx,day)){day.douyinExhausted=true;return;}
             const coaches=eligible;
             const queueCount=await tx.collection(COLLECTIONS.TASKS).where({dailyCandidate:true,status:'queued'}).limit(1).get();
@@ -1308,7 +1318,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                 const checkpoint={...(old?.checkpoint||rotation.authorCheckpoints?.[c.id]||{})};
                 for(const field of ['taskEnqueued','taskPages','latestCheckedThisTask','latestPendingVideos'])delete checkpoint[field];
                 await ref.set({taskId,kind:'author',url,coachId:c.id,source:'schedule',dailyDate:day.runId||day.date,
-                    maxVideos:Math.max(1,day.allocated.douyin-snapshot.completed.douyin-snapshot.inFlight.douyin),maxPages:20,checkpoint,status:'queued',stage:'queued',progress:0,attempts:0,
+                    maxVideos:remaining,maxPages:20,checkpoint,status:'queued',stage:'queued',progress:0,attempts:0,
                     createdAt:old?.createdAt||now(),updatedAt:now(),createdBy:'daily_plan'});
                 await tx.collection(COLLECTIONS.STATE).doc('schedule').set({...rotation,authorLastRun:{...rotation.authorLastRun,[c.id]:now()}});
                 day.scannedCoaches[id]=true;day.douyinExhausted=false;return 1;
@@ -1451,7 +1461,11 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                 }
                 if(!dailyDate && (dailyCandidate || current.kind==='video' && current.source==='schedule')) {
                     const granted=await daily.reserve(tx,'douyin',current.sourceVideoId,current.discoveryRunId);
-                    if(!granted.permitted){dailyFull=true;return null;}
+                    if(!granted.permitted){
+                        // A single released source can be ineligible while the batch still has room.
+                        dailyFull=!(await daily.discoveryRun(tx,current.discoveryRunId)).id;
+                        return null;
+                    }
                     if(granted.dailyManaged){dailyDate=granted.day;dailyCandidate=true;}
                 }
                 const leaseToken=crypto.randomBytes(24).toString('hex'),leaseSeconds=Math.max(60,Math.min(900,Number(params.leaseSeconds)||300));
@@ -1553,7 +1567,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                         parent?.source!=='schedule'||parent.kind!=='author'||parent.coachId!==video.coachId||current.coachId!==video.coachId||
                         !video.sourceAuthorId||parent.checkpoint?.secUid!==video.sourceAuthorId?'来源作者不匹配':
                         REVIEW_BLOCKS.has(input.qualityReview?.status)||REVIEW_BLOCKS.has(input.qualityStatus)||REVIEW_BLOCKS.has(input.contentMetadata?.reviewStatus)?'内容初筛受限':
-                        await importPublishIssue(tx,video);
+                        await automaticPublicationIssue(tx,video,current.dailyDate,'douyin',current.sourceVideoId);
                     if(issue){saved.stage='publish_exception';saved.publicationIssue=issue;}
                     else {
                         video=await publishImportIn(tx,video.videoId,video,{id:'content_worker',username:'content_worker',displayName:'定时采集',role:'worker'},'schedule');
