@@ -6,7 +6,7 @@ import {promisify} from 'node:util'
 import {deliverOne,deliveryStatus,manualReceipts,reconcileFileId,takeDeliveryTurn} from './workbench-delivery.mjs'
 import {uploadVod} from './vod-client/upload.mjs'
 import {catalogCapabilities,readWorkbenchConfig,openWorkbenchApi} from './workbench-api.mjs'
-import {sandboxAvailability} from './sandbox-worker.mjs'
+import {sandboxAvailability,downloadSnapshot} from './sandbox-worker.mjs'
 import {syncYouTubeHandles} from './workbench-handles.mjs'
 
 const script=fileURLToPath(import.meta.url)
@@ -20,27 +20,64 @@ function local(...args) {
   return JSON.parse(result.stdout)
 }
 
-export async function admitDailyTasks({call,orgId,eligible,issues,guestReady,sourceChannels,prior,manual,onCapacity}) {
+export async function admitDailyTasks({call,orgId,eligible,issues,guestReady,sourceChannels,prior,manual,onCapacity,download}) {
   const isCached=t=>sourceChannels['youtube:'+t.sourceVideoId]===t.channelId
+  const blocked=new Set()
   const candidates=eligible.filter(task=>{
     const proof=manual.get(task.sourceVideoId)
-    if (proof && proof.channel!==task.channelId) throw Error('工作台频道与已登记的正式样片冲突')
+    const job=download?.jobs[task.sourceVideoId]
+    const channel=sourceChannels['youtube:'+task.sourceVideoId]
+    if (proof && proof.channel!==task.channelId || channel && channel!==task.channelId ||
+        job?.channelId && job.channelId!==task.channelId ||
+        !isCached(task) && job && (job.blocked || download.key && job.binding!==download.key)) {
+      blocked.add(task.sourceVideoId)
+      return false
+    }
     return !proof && (guestReady||isCached(task))
   })
   let available=candidates.length,cached=candidates.filter(isCached).length
   const heartbeat=()=>call('HeartbeatYouTubeCollector',{orgId,...catalogCapabilities,ready:guestReady||cached>0,
-    scanned:issues.length===0,available})
+    scanned:issues.length===0,available,...(download&&{supportsDownloadQueue:true})})
   const report=await heartbeat()
   if (report.success!==true || report.orgId!==orgId || typeof report.dailyManaged!=='boolean') throw Error('每日计划状态未确认')
   const grants=[]
+  const reserved=new Set(report.reservedDownloads||[])
+  const reportProgress=async(task,phase)=>{
+    const receipt=task.deliveryReceipt
+    if(receipt?.phase===phase && Date.now()-receipt.seenAt<15*60000)return
+    try {
+      await call('ReportYouTubeDelivery',{orgId,channelId:task.channelId,sourceVideoId:task.sourceVideoId,phase,attempts:0,retryAt:0})
+    } catch(error) {
+      issues.push({stage:'download_report',sourceVideoId:task.sourceVideoId,error:error.code||'DOWNLOAD_REPORT_UNAVAILABLE'})
+    }
+  }
+  for(const task of eligible)if(blocked.has(task.sourceVideoId)&&reserved.has(task.sourceVideoId))
+    await reportProgress(task,'needs_reconcile')
+  let occupied=candidates.some(t=>reserved.has(t.sourceVideoId)&&!isCached(t))
+  const priority=t=>isCached(t)?2:download?.jobs[t.sourceVideoId]?1:0
   // Receipted/uncertain commits are read back before any fresh download.
-  for (const task of candidates.sort((a,b)=>Number(isCached(b))-Number(isCached(a)))) {
+  for (const task of candidates.sort((a,b)=>priority(b)-priority(a))) {
     const row=prior.get(task.sourceVideoId)
     if (row?.vod || row?.phase==='committing') {grants.push(task);continue}
     if (!report.dailyManaged) continue
-    const claim=await call('ClaimYouTubeDailySlot',{orgId,channelId:task.channelId,sourceVideoId:task.sourceVideoId})
-    if (claim.success!==true || claim.orgId!==orgId || typeof claim.permitted!=='boolean') throw Error('每日名额回执无效')
-    if (claim.dailyManaged===true && claim.permitted) grants.push(task)
+    if (download && occupied && !isCached(task) && !reserved.has(task.sourceVideoId))continue
+    let claim
+    try {
+      claim=await call('ClaimYouTubeDailySlot',{orgId,channelId:task.channelId,sourceVideoId:task.sourceVideoId})
+      if (claim.success!==true || claim.orgId!==orgId || typeof claim.permitted!=='boolean') throw Error('每日名额回执无效')
+    } catch(error) {
+      issues.push({stage:'claim',sourceVideoId:task.sourceVideoId,error:error.code||'CLAIM_UNAVAILABLE'})
+      continue
+    }
+    if (claim.dailyManaged===true && claim.permitted) {
+      grants.push(task)
+      if(download && !isCached(task)){
+        occupied=true
+        const job=download.jobs[task.sourceVideoId]
+        const active=download.last?.activeId===task.sourceVideoId && download.last.state==='downloading'
+        if(report.reservedDownloads)await reportProgress(task,active?'downloading':job?'download_submitted':'download_queued')
+      }
+    }
     else if (claim.reason==='EXISTING_SOURCE') {
       available--
       if (isCached(task)) cached--
@@ -119,7 +156,7 @@ async function dispatch([cmd='status',...args]) {
       return {paused:true}
     }
     admit=(eligible,issues)=>admitDailyTasks({call,orgId:config.orgId,eligible,issues,guestReady,
-      sourceChannels:verifiedChannels,prior:previous,manual,onCapacity:value=>{capacity=value}})
+      sourceChannels:verifiedChannels,prior:previous,manual,download:downloadSnapshot(),onCapacity:value=>{capacity=value}})
   }
   const snapshot=await syncWorkbenchChannels({home,orgId:config.orgId,call,admit})
   if (snapshot.orgId!==config.orgId || !Array.isArray(snapshot.tasks)) throw Error('云端任务清单归属不匹配')

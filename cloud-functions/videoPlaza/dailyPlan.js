@@ -104,6 +104,7 @@ function itemRefs(day,at) {
         const {platform,source,phase,videoId,published,reservedAt,updatedAt,uploadRequestedAt}=slot;
         if(!platforms.includes(platform)||!source)continue;
         rows.set(platform+':'+source,{platform,source,phase,videoId,published,reservedAt,updatedAt,
+            ...(slot.downloadIssue?{downloadIssue:slot.downloadIssue}:{}),
             ...(phase==='uploading'?{uploadRequestedAt:uploadRequestedAt||reservedAt,uploadStalled:uploadStalled(day,slot,at)}:{})});
     }
     return [...rows.values()];
@@ -444,7 +445,32 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         await put(tx,'daily_windows',{seenAt:now(),ready:params.ready,scanned:params.scanned,available:params.available,
             ...(support?{supportsCatalogSampling:true}:{}),...(scoped?{supportsEligibleScopes:true}:{}),
             supportsLinuxDiscovery:params.supportsLinuxDiscovery===true});
-        return {dailyManaged:requireManagedYouTube||!!(await read(tx,'daily_settings')),day:dateAt(now())};
+        const result={dailyManaged:requireManagedYouTube||!!(await read(tx,'daily_settings')),day:dateAt(now())};
+        if(params.supportsDownloadQueue===true){
+            // Existing grants may outnumber one guest's capacity after an upgrade.
+            // These IDs are hints only; the station must still revalidate each claim.
+            const runs=[await read(tx,dailyId(result.day)),await latestManual(tx)];
+            result.reservedDownloads=runs.filter(r=>r?.state==='running').flatMap(r=>Object.values(r.slots||{})
+                .filter(s=>s.platform==='youtube'&&s.phase==='reserved').map(s=>s.source));
+        }
+        return result;
+    }
+    async function reportDownload(tx,source,phase) {
+        const key=slotKey('youtube',source);
+        const runs=[await read(tx,dailyId(dateAt(now()))),await latestManual(tx)];
+        const run=runs.find(r=>r?.state==='running'&&r.slots?.[key]?.phase==='reserved');
+        if(!run)return false;
+        if(phase==='needs_reconcile'){
+            // An ambiguous click cannot be retried. Free only this unstarted
+            // upload, retain its audit row and charge the normal attempt budget.
+            const slot=run.slots[key];
+            slot.phase='released';slot.downloadIssue=phase;slot.updatedAt=now();
+            run.releasedYoutubeAttempts=(run.releasedYoutubeAttempts||0)+1;
+            const h=await read(tx,'daily_windows')||{};
+            balance(run,h.ready===true&&now()-h.seenAt<=onlineWindow,h,now());
+            await put(tx,run.runId||dailyId(run.date),run);
+        }
+        return true;
     }
     async function reserve(tx,platform,source,preferredRunId) {
         const k=slotKey(platform,source);
@@ -635,6 +661,6 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 await put(tx,id,{...day,notice:outcome,deliveryHash:'',retryAt:now()+900000});
         });
     }
-    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reserve,uploadPermit,uploadReceipt,progress,notify,read,view,discoveryReport,allowsDouyin};
+    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reportDownload,reserve,uploadPermit,uploadReceipt,progress,notify,read,view,discoveryReport,allowsDouyin};
 }
 module.exports={createDailyPlan,dateAt,clockAt,closeAt,view,balance,isManualRun};

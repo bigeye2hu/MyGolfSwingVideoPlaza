@@ -6,6 +6,47 @@ import os from 'node:os'
 import path from 'node:path'
 import {admitDailyTasks,manualReceipts} from './workbench-sync.mjs'
 
+test('resume all ten reserved downloads but do not take a new download slot; report the isolated source independently',async()=>{
+  const orgId='team',channelId='UC'+'A'.repeat(22)
+  const eligible=Array.from({length:12},(_,i)=>({channelId,sourceVideoId:'fixture'+String(i).padStart(4,'0')}))
+  const [old,active,...rest]=eligible
+  const reservedDownloads=eligible.slice(0,11).map(t=>t.sourceVideoId)
+  const download={key:'new/m2',jobs:{[old.sourceVideoId]:{channelId,binding:'old/m1',phase:'confirm_intent'},
+    [active.sourceVideoId]:{channelId,binding:'new/m2',phase:'confirm_intent'}},last:{state:'downloading',activeId:active.sourceVideoId}}
+  const reports=[],claims=[],issues=[]
+  const call=async(name,p)=>{
+    if(name==='HeartbeatYouTubeCollector')return {orgId,success:true,dailyManaged:true,reservedDownloads}
+    if(name==='ReportYouTubeDelivery'){
+      reports.push([p.sourceVideoId,p.phase])
+      if(p.sourceVideoId===old.sourceVideoId)throw Error('isolated report unavailable')
+    } else claims.push(p.sourceVideoId)
+    return {orgId,success:true,dailyManaged:true,permitted:true}
+  }
+  const opts={orgId,eligible,download,call,issues,guestReady:true,sourceChannels:{},prior:new Map(),manual:new Map()}
+  assert.deepEqual(await admitDailyTasks(opts),eligible.slice(1,11))
+  assert.deepEqual(claims,reservedDownloads.slice(1))
+  assert.deepEqual(reports.slice(0,3),[[old.sourceVideoId,'needs_reconcile'],[active.sourceVideoId,'downloading'],[rest[0].sourceVideoId,'download_queued']])
+  assert.equal(issues.length,1)
+  claims.length=0;reports.length=0;reservedDownloads.length=0
+  download.last={state:'submitted',activeId:active.sourceVideoId}
+  assert.deepEqual(await admitDailyTasks(opts),[active])
+  assert.deepEqual(claims,[active.sourceVideoId])
+  assert.deepEqual(reports,[[active.sourceVideoId,'download_submitted']])
+})
+
+test('a rejected claim does not block another source or consume the only download position',async()=>{
+  const orgId='team',channelId='UC'+'A'.repeat(22)
+  const eligible=['abcdefghijk','klmnopqrstu','12345678901'].map(sourceVideoId=>({channelId,sourceVideoId}))
+  const issues=[]
+  const call=async(name,p)=>{
+    if(name==='ClaimYouTubeDailySlot'&&p.sourceVideoId===eligible[0].sourceVideoId)throw Error('conflict')
+    return {success:true,orgId,dailyManaged:true,permitted:true,reservedDownloads:[]}
+  }
+  const opts={orgId,eligible,download:{key:'new/m2',jobs:{}},call,issues,guestReady:true,sourceChannels:{},prior:new Map(),manual:new Map()}
+  assert.deepEqual(await admitDailyTasks(opts),[eligible[1]])
+  assert.equal(issues[0].sourceVideoId,eligible[0].sourceVideoId)
+})
+
 test('daily admission excludes prior manual receipts, resumes cached work without a guest, and requires cloud slots for fresh work',async t=>{
   const channelId='UC'+'A'.repeat(22),orgId='team',handles=['abcdefghijk','klmnopqrstu','12345678901','98765432109']
   const tasks=handles.map(sourceVideoId=>({sourceVideoId,channelId}))

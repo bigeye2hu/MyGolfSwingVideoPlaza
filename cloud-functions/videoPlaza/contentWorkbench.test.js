@@ -165,6 +165,38 @@ test('new author enrollment saves capture preferences before handle resolution w
     assert.equal((await f.rows('plaza_youtube_tasks')).length,0);
 });
 
+test('download isolation frees only a reserved source, keeps the batch history and never releases an upload',async()=>{
+    const {f,call,grant,identity}=await youtubeFixture({requireManagedYouTube:true,automaticCatalogDiscovery:true});
+    await grant();
+    const op=(name,p={})=>f.call(name,p,f.owner.token),orgId='test-org';
+    const next={...identity,sourceVideoId:'FitDriver02'};
+    await op('SelectYouTubeVideo',{coachId:'coach-one',sourceVideoId:next.sourceVideoId,kind:'videos'});
+    await call('ConfirmYouTubeDiscovery',{...next,kind:'videos',title:'Another source',configRevision:1});
+    await op('SaveDailyPlan',{enabled:true,douyinCount:0,youtubeCount:1,startTime:'09:00',expectedRevision:0});
+    await op('RunDailyPlan',{requestId:'download-isolation'});
+    const beat=()=>call('HeartbeatYouTubeCollector',{orgId,ready:true,scanned:true,available:2,supportsDownloadQueue:true});
+    const claim=t=>call('ClaimYouTubeDailySlot',{orgId,...t});
+    const report=(t,phase)=>call('ReportYouTubeDelivery',{orgId,...t,phase,attempts:0,retryAt:0});
+    await beat();
+    assert.equal((await claim(identity)).permitted,true);
+    assert.deepEqual((await beat()).reservedDownloads,[identity.sourceVideoId]);
+    await report(identity,'download_queued');
+    await report(identity,'download_submitted');
+    await report(identity,'needs_reconcile');
+    await report(identity,'needs_reconcile');
+    assert.equal((await claim(identity)).permitted,false);
+    assert.equal((await claim(next)).permitted,true);
+    await report(next,'downloading');
+    const items=async()=>(await op('GetDailyPlan',{includeItems:true})).day.items;
+    const rows=await items();
+    assert.equal(rows.find(r=>r.source===identity.sourceVideoId).downloadIssue,'needs_reconcile');
+    assert.equal(rows.find(r=>r.source===next.sourceVideoId).deliveryReceipt.phase,'downloading');
+    await call('GetYouTubeUploadSignature',next);
+    await report(next,'needs_reconcile');
+    assert.equal((await items()).find(r=>r.source===next.sourceVideoId).phase,'uploading');
+    assert.deepEqual((await beat()).reservedDownloads,[]);
+});
+
 test('a long-reserved YouTube source with no delivery receipt is visible without changing slot ownership',async()=>{
     const {f,call,grant,identity}=await youtubeFixture({requireManagedYouTube:true,automaticCatalogDiscovery:true});
     await grant();

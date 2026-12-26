@@ -246,6 +246,14 @@ function bindingIsLive(binding) {
   return liveSandboxIds().includes(binding.sandboxId.toLowerCase())
 }
 
+// Read the durable journal, not the previous process's in-memory queue.
+export function downloadSnapshot() {
+  const data=read(checkpoint)||{}
+  const binding=checkedBinding(read(path.join(home,'sandbox-binding.json')))
+  const key=binding && binding.sandboxId+'/'+binding.marker
+  return {key,jobs:data.jobs||{},last:data.last}
+}
+
 // A bound *guest* must be running the recognized Doremitech client before
 // advertising download capacity. Health checks never send input or open windows.
 export function sandboxAvailability() {

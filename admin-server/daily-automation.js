@@ -82,6 +82,11 @@
     if(item.mediaState==='failed')return warn('素材检查失败','素材检查未通过，需查看对应视频任务。');
     if(item.phase==='checking')return neutral('已入库，检查中','等待素材校验及分类结果。');
     const delivery=item.platform==='youtube'?item.deliveryReceipt:null;
+    if(item.downloadIssue==='needs_reconcile')return warn('单条已隔离','上次提交需要核对，已允许其他作品补位。');
+    if(item.phase==='reserved'&&delivery?.seenAt>=item.reservedAt){
+      const progress={download_queued:'下载排队中',download_submitted:'已提交哆来咪',downloading:'正在下载'};
+      if(progress[delivery.phase])return neutral(progress[delivery.phase],'Windows 最近回执 '+timeLabel(delivery.seenAt));
+    }
     if(delivery?.code){
       const explanations={VOD_CLIENT_MISSING:'点播上传组件不可用',VOD_BROWSER_LAUNCH_FAILED:'上传进程启动失败',
         VOD_RECOVERY_RECHECK:'等待再次确认腾讯云没有旧文件',VOD_RECOVERY_PENDING:'正在查找可能迟到的点播回执',

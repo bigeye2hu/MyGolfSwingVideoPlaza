@@ -389,14 +389,19 @@ function createYouTubeChannels(db,{orgId,now=Date.now,authorizedTransaction,uplo
         if (!resultVideoId || (view.resultVideoId && view.resultVideoId!==resultVideoId)) throw fail('MEDIA_IDENTITY_CONFLICT','作品已绑定其他草稿');
         if (view.state!=='draft_created') await taskRef(tx,sourceVideoId).update({state:'draft_created',resultVideoId,categoryId:view.categoryId,updatedAt:now()});
     }
-    async function reportDelivery(tx,params) {
+    async function reportDelivery(tx,params,reportDownload) {
         const {channelId,sourceVideoId,phase,code,attempts,retryAt}=params;
-        if(!['ready','uploading','committing','vod_received','awaiting_cloud_check','cloud_check_failed','verified'].includes(phase)||
+        const download=['download_queued','download_submitted','downloading','needs_reconcile'].includes(phase);
+        if(!download&&!['ready','uploading','committing','vod_received','awaiting_cloud_check','cloud_check_failed','verified'].includes(phase)||
             (code!==undefined && (typeof code!=='string'||!/^([A-Z][A-Z0-9_]{1,63})?$/.test(code)))||
             !Number.isSafeInteger(attempts)||attempts<0||attempts>100000||
             !Number.isSafeInteger(retryAt)||retryAt<0||retryAt>now()+86400000)
             throw fail('YOUTUBE_DELIVERY_REPORT_INVALID','无效的采集机交付回执');
-        await authorizedVideo(tx,{channelId,sourceVideoId});
+        const task=await authorizedVideo(tx,{channelId,sourceVideoId});
+        if(download){
+            if(task.state!=='authorized'||code||attempts||retryAt)throw fail('YOUTUBE_DELIVERY_REPORT_INVALID','无效的下载进度');
+            if(!await reportDownload(tx,sourceVideoId,phase))return;
+        }
         await taskRef(tx,sourceVideoId).update({deliveryReceipt:{phase,code:code||'',attempts,retryAt,seenAt:now()}});
     }
     async function workerChannels(tx) {

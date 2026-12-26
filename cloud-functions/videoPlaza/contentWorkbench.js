@@ -471,6 +471,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
                         videoId:row.videoId||t?.videoId||t?.resultVideoId||'',updatedAt:Math.max(t?.updatedAt||0,t?.deliveryReceipt?.seenAt||0,row.updatedAt||0,row.reservedAt||0)||null,
                         publishedAtDelivery:typeof row.published==='boolean'?row.published:null,
                         ...(t?.deliveryReceipt?{deliveryReceipt:t.deliveryReceipt}:{}),
+                        ...(row.downloadIssue?{downloadIssue:row.downloadIssue}:{}),
                         ...(platform==='youtube'&&phase==='reserved'?{reservedAt:row.reservedAt||null,
                             downloadReceiptOverdue:Number.isFinite(row.reservedAt)&&now()-row.reservedAt>=60*60000&&!(t?.deliveryReceipt?.seenAt>=row.reservedAt)}:{}),
                         ...(phase==='uploading'?{uploadRequestedAt:row.uploadRequestedAt||null,uploadStalled:row.uploadStalled===true}:{})};
@@ -1704,7 +1705,7 @@ function createContentWorkbench(db, staff, { now = Date.now, workerKey = '', upl
         case 'ReportYouTubeDelivery': {
             if(!youtubeOrgId||params.orgId!==youtubeOrgId)throw fail('YOUTUBE_SCOPE_MISMATCH','组织不匹配');
             return authorizedTransaction(actor,'youtube.import',async tx=>{
-                await youtubeChannels.reportDelivery(tx,params);
+                await youtubeChannels.reportDelivery(tx,params,daily.reportDownload);
                 return {success:true,orgId:youtubeOrgId};
             });
         }

@@ -201,6 +201,14 @@ domTest('current batch distinguishes actual start, blocked sources and older ind
   await w.huibeiDailyAutomation.mount(root,async()=>response);
   assert.match(root.textContent,/质量初筛未通过（初始评分 28 \/ 100）/);
   assert.match(root.textContent,/领取超时 · 无上传回执/);
+  for(const [phase,label] of [['download_queued','下载排队中'],['download_submitted','已提交哆来咪'],['downloading','正在下载']]){
+    Object.assign(response.day.items[1],{reservedAt:start,deliveryReceipt:{phase,seenAt:start+1000},downloadReceiptOverdue:false});
+    await w.huibeiDailyAutomation.mount(root,async()=>response);
+    assert.ok(root.textContent.includes(label));
+  }
+  Object.assign(response.day.items[1],{phase:'released',downloadIssue:'needs_reconcile'});
+  await w.huibeiDailyAutomation.mount(root,async()=>response);
+  assert.match(root.textContent,/单条已隔离/);
   assert.ok(root.querySelector('[data-daily-batch="independent"]'));
   assert.equal(root.querySelector('[data-daily="manual"]'),null);
 });
