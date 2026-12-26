@@ -8,6 +8,7 @@ const defaults = {enabled:false,total:10,youtubePercent:40,startTime:'09:00',rev
 const onlineWindow = 12 * 60 * 1000;
 const channelRescanInterval = 5 * 60 * 1000;
 const uploadTimeout = 60 * 60 * 1000;
+const checkTimeout = 3 * 60 * 60 * 1000;
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0,40);
 const slotKey = (platform,source) => hash(platform+':'+source);
 const failure = (code,message) => Object.assign(new Error(message),{code});
@@ -19,6 +20,8 @@ const clockAt = time => localClock(time).slice(11,16);
 const closeAt = date => Date.parse(date+'T22:00:00+08:00');
 const isManualRun = id => typeof id==='string' && /^manual_[0-9a-f]{32}$/.test(id);
 const goalOf = s => ({douyin:s.douyinCount,youtube:s.youtubeCount});
+const totalFirst = day => day.completionPolicy==='published_total';
+const sum = counts => counts.douyin+counts.youtube;
 const hasCounts = s => s.douyinCount!==undefined || s.youtubeCount!==undefined;
 function countsOf(input,douyinEnabled) {
     if(hasCounts(input))return {douyinCount:input.douyinCount,youtubeCount:input.youtubeCount};
@@ -63,28 +66,36 @@ function remainingByPlatform(day,used,includePending) {
 }
 function uploadStalled(day,item,at) {
     const since=item.uploadRequestedAt||item.reservedAt;
-    return !!day.youtubePublicationTarget && item.platform==='youtube' && item.phase==='uploading' &&
+    return (totalFirst(day)||!!day.youtubePublicationTarget) && item.platform==='youtube' && item.phase==='uploading' &&
         Number.isFinite(since) && at-since>=uploadTimeout;
+}
+function reservedDownloadExpired(day,slot,at) {
+    return totalFirst(day) && slot?.platform==='youtube' && slot.phase==='reserved' &&
+        at-(slot.downloadProgressAt||slot.reservedAt)>=uploadTimeout;
+}
+function pendingCandidate(day,slot,at) {
+    return slot.platform==='youtube' && (slot.phase==='reserved' && !reservedDownloadExpired(day,slot,at) ||
+        slot.phase==='uploading' && !uploadStalled(day,slot,at));
 }
 function view(day,at=Date.now()) {
     const completed=zero(),inFlight=zero(),published=zero(),stalled=zero();
-    let youtubePublished=0;
+    const confirmedPublic=zero();
     for(const item of Object.values(day.slots||{})) {
         if(item.phase==='verified'){
             completed[item.platform]++;
-            if(item.platform==='youtube' && item.published===true)youtubePublished++;
+            if(item.published===true)confirmedPublic[item.platform]++;
             if(typeof item.published!=='boolean')published[item.platform]=null;
             else if(item.published && published[item.platform]!==null)published[item.platform]++;
         }
         else if(item.phase!=='released') {
             inFlight[item.platform]++;
-            if(uploadStalled(day,item,at))stalled.youtube++;
+            if(uploadStalled(day,item,at)||item.phase==='checking'&&item.checkStalledAt)stalled.youtube++;
         }
     }
     const {slots,scannedCoaches,catalogSelections,catalogReadySelections,catalogReadyAt,catalogGrantCheckKey,deliveryHash,...rest}=day;
-    const targetCompleted={...completed,...(day.youtubePublicationTarget?{youtube:youtubePublished}:{})};
+    const targetCompleted=totalFirst(day)?confirmedPublic:{...completed,...(day.youtubePublicationTarget?{youtube:confirmedPublic.youtube}:{})};
     const missing=remainingByPlatform(day,targetCompleted,false);
-    const shortfall=day.countMode==='platform'?missing.douyin+missing.youtube:
+    const shortfall=!totalFirst(day) && day.countMode==='platform'?missing.douyin+missing.youtube:
         Math.max(0,day.goal.douyin+day.goal.youtube-targetCompleted.douyin-targetCompleted.youtube);
     const historical=Object.values(day.slots||{}).filter(slot=>slot.legacySubstitution).length;
     return {...rest,completed,inFlight,published,targetCompleted,stalled,shortfall,catalogSelected:catalogSelections?.length||0,...(historical?{legacySubstitutionCount:historical}:{})};
@@ -93,6 +104,17 @@ function activeUsed(snapshot) {
     return Object.fromEntries(platforms.map(p=>[p,snapshot.targetCompleted[p]+snapshot.inFlight[p]-snapshot.stalled[p]]));
 }
 function remainingCapacity(day,snapshot) {
+    if(totalFirst(day)){
+        const used=activeUsed(snapshot);
+        const free=Math.max(0,sum(day.goal)-sum(used));
+        // A stalled signed upload retains its immutable receipt for late commit.
+        // Its seat can be replaced; live uploads and checks still hold theirs.
+        const preferred=Math.max(0,day.goal.youtube-(day.expiredDownloadSlots||0)-snapshot.stalled.youtube-used.youtube);
+        const desired=day.goal.youtube===0?0:day.douyinExhausted||day.goal.douyin===0?free:preferred;
+        const youtube=Math.min(free,desired,
+            Math.max(0,3*sum(day.goal)-snapshot.completed.youtube-snapshot.inFlight.youtube-(day.releasedYoutubeAttempts||0)));
+        return {youtube,douyin:day.goal.douyin>0?free-youtube:0};
+    }
     const remaining=remainingByPlatform(day,activeUsed(snapshot),true);
     if(day.youtubePublicationTarget)remaining.youtube=Math.min(remaining.youtube,Math.max(0,
         3*day.goal.youtube-snapshot.completed.youtube-snapshot.inFlight.youtube-(day.releasedYoutubeAttempts||0)));
@@ -105,6 +127,7 @@ function itemRefs(day,at) {
         if(!platforms.includes(platform)||!source)continue;
         rows.set(platform+':'+source,{platform,source,phase,videoId,published,reservedAt,updatedAt,
             ...(slot.downloadIssue?{downloadIssue:slot.downloadIssue}:{}),
+            ...(phase==='checking'&&slot.checkStalledAt?{checkStalled:true}:{}),
             ...(phase==='uploading'?{uploadRequestedAt:uploadRequestedAt||reservedAt,uploadStalled:uploadStalled(day,slot,at)}:{})});
     }
     return [...rows.values()];
@@ -112,12 +135,26 @@ function itemRefs(day,at) {
 function balance(day,online,heartbeat,at=Date.now()) {
     const snapshot=view(day,at),used=activeUsed(snapshot);
     const remaining=remainingCapacity(day,snapshot);
+    if(totalFirst(day)){
+        // A fresh channel often has zero locally cached candidates until its
+        // first Linux scan. An exhaustion receipt or a full discovery interval
+        // without enough candidates is evidence that spare capacity is needed.
+        const pending=Object.values(day.slots).filter(s=>pendingCandidate(day,s,at)).length;
+        const seenCapacity=heartbeat.scanned && (!heartbeat.supportsCatalogSampling || day.catalogExhaustedAt ||
+            at-day.startedAt>=2*channelRescanInterval);
+        const capacity=online?(seenCapacity?Math.max(0,heartbeat.available-pending):remaining.youtube):0;
+        const transfer=Math.max(0,remaining.youtube-capacity);
+        remaining.youtube-=transfer;
+        if(day.goal.douyin>0)remaining.douyin+=transfer;
+    }
     for(const p of platforms){
         day.allocated[p]=used[p]+remaining[p];
     }
     const notes=[];
-    if(snapshot.stalled.youtube)notes.push('YouTube 有 '+snapshot.stalled.youtube+' 条上传超时未收到入库回执，已保留原任务并允许其他作品补位');
-    if(day.youtubePublicationTarget && snapshot.targetCompleted.youtube<day.goal.youtube && !remaining.youtube &&
+    if(snapshot.stalled.youtube)notes.push('YouTube 有 '+snapshot.stalled.youtube+' 条上传或素材检查长时间无进度，已保留原任务并允许其他作品补位');
+    if(totalFirst(day) && day.allocated.douyin>day.goal.douyin)notes.push('抖音补足 YouTube 缺额，按两平台公开总数结算');
+    if(totalFirst(day) && day.allocated.youtube>day.goal.youtube)notes.push('YouTube 补足抖音缺额，按两平台公开总数结算');
+    if(!totalFirst(day) && day.youtubePublicationTarget && snapshot.targetCompleted.youtube<day.goal.youtube && !remaining.youtube &&
         used.youtube<day.goal.youtube)notes.push('YouTube 已达到本批次尝试上限');
     if(day.allocated.youtube>used.youtube){
         if(!online)notes.push('YouTube 等待 Windows 采集机上线');
@@ -184,6 +221,23 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         run.catalogGrantCheckKey=scope.grantKey;
         return true;
     }
+    async function reconcileChecks(tx,day) {
+        if(!totalFirst(day))return;
+        const at=now();
+        for(const slot of Object.values(day.slots)){
+            if(slot.platform!=='youtube'||slot.phase!=='checking'||slot.checkStalledAt||
+                at<(slot.checkNextAt||slot.updatedAt+checkTimeout))continue;
+            const task=slot.checkTaskId&&await optional(tx.collection('plaza_content_tasks').doc(slot.checkTaskId));
+            if(task?.kind==='verify_media'&&task.videoId===slot.videoId&&['queued','processing'].includes(task.status)){
+                const next=Math.max(Math.min(at,Number(task.updatedAt)||0)+checkTimeout,
+                    task.status==='processing'?Number(task.leaseExpiresAt)||0:0);
+                if(next>at){slot.checkNextAt=next;continue;}
+            }
+            // Keep the cloud task and its source-bound late result. Only its
+            // scheduling credit is released after an idle check loses its lease.
+            slot.checkStalledAt=at;
+        }
+    }
     // Catalog selections are operator-visible source references, separate from download slots.
     // Claim against the same run document so two collectors cannot oversample it.
     async function catalogDemand(tx,expectedRunId,sourceId,authorized=false,scoped=false,scope=null,expectedScopeKey) {
@@ -192,8 +246,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const scheduled=settings.enabled && now()<closeAt(day.date)?day:null;
         const runs=[scheduled,manual].filter(run=>run?.state==='running');
         for(const run of runs)if(await reconcileGrants(tx,run,scope))await put(tx,run.runId||dailyId(run.date),run);
-        const activeIds=new Set(runs.flatMap(run=>Object.values(run.slots||{}).filter(s=>
-            s.platform==='youtube' && ['reserved','uploading'].includes(s.phase)).map(s=>s.source)));
+        const activeIds=new Set(runs.flatMap(run=>Object.values(run.slots||{}).filter(s=>pendingCandidate(run,s,now())).map(s=>s.source)));
         const owned=new Set(runs.flatMap(run=>(run.catalogReadySelections||[]).filter(id=>!run.slots[slotKey('youtube',id)])));
         let ready=online && heartbeat.scanned?Math.max(0,heartbeat.available-activeIds.size-owned.size):0;
         const offers=[];
@@ -276,7 +329,14 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         if(!independent&&(douyinCount!==undefined||youtubeCount!==undefined))throw failure('INVALID_DAILY_PLAN','仅额外批次可单独指定数量');
         const receipt=requestId && 'run_request_'+hash(requestId);
         const prior=receipt && await read(tx,receipt);
-        if(prior)return {...prior,reused:true};
+        if(prior){
+            if(independent && (douyinCount!==undefined||youtubeCount!==undefined)){
+                const existing=isManualRun(prior.runId)?await read(tx,prior.runId):null;
+                if(!existing||existing.goal?.douyin!==douyinCount||existing.goal?.youtube!==youtubeCount)
+                    throw failure('RUN_REQUEST_CONFLICT','此执行请求编号已用于其他批次配置');
+            }
+            return {...prior,reused:true};
+        }
         const {settings,day,online,heartbeat}=await context(tx);
         if(!settings.revision||!settings.total)throw failure('DAILY_PLAN_REQUIRED','请先保存各平台的采集条数');
         const batchSettings=independent&&(douyinCount!==undefined||youtubeCount!==undefined)
@@ -288,6 +348,9 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         } else {
             let run=await latestManual(tx);
             const reused=run?.state==='running';
+            if(independent&&reused&&(douyinCount!==undefined||youtubeCount!==undefined)&&
+                (run.goal.douyin!==batchSettings.douyinCount||run.goal.youtube!==batchSettings.youtubeCount))
+                throw failure('MANUAL_BATCH_ACTIVE','正在运行的手动批次与本次平台条数不同，请等待该批次结束');
             if(!reused) {
                 const runId='manual_'+randomBytes(16).toString('hex');
                 run={...newDay(day.date,batchSettings),recordType:'manual_run',runId,state:'running',trigger:'manual',
@@ -347,20 +410,26 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             if(settings.enabled && day.state==='waiting' && trigger &&
                 (trigger==='manual'||clockAt(now())>=settings.startTime)){
                 day.state='running';day.trigger=trigger;day.startedAt=now();
+                if(trigger==='schedule')day.completionPolicy='published_total';
                 day.windowsUnavailableAtStart=!online;
             }
-            if(day.state==='running'&&!online) {
-                for(const [key,s] of Object.entries(day.slots))
-                    if(s.platform==='youtube'&&s.phase==='reserved')delete day.slots[key];
-            }
             if(day.state==='running'){
+                await reconcileChecks(tx,day);
+                for(const [key,s] of Object.entries(day.slots)){
+                    if(s.platform!=='youtube'||s.phase!=='reserved')continue;
+                    if(reservedDownloadExpired(day,s,now())){
+                        Object.assign(s,{phase:'released',downloadIssue:'reservation_timed_out',updatedAt:now()});
+                        day.expiredDownloadSlots=(day.expiredDownloadSlots||0)+1;
+                        day.releasedYoutubeAttempts=(day.releasedYoutubeAttempts||0)+1;
+                    }else if(!online&&(!totalFirst(day)||!s.downloadProgressAt))delete day.slots[key];
+                }
                 balance(day,online,heartbeat,now());
                 if(mutate)ctx.result=await mutate(ctx);
                 balance(day,online,heartbeat,now());
             }
         } else if(stored) {
             const active=day.state==='running'||settings.enabled;
-            if(day.youtubePublicationTarget && !day.settlement)rememberSettlement(day);
+            if((day.youtubePublicationTarget||totalFirst(day)) && !day.settlement)rememberSettlement(day);
             day.state='settled';day.settledAt=closeAt(day.date);
             day.notice=active&&view(day).shortfall?'pending':'';
         }
@@ -392,7 +461,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             receipt={execution:{...execution,run:{...view(target,now()),didRun:!!target.startedAt}}};
         }
         const freshHeartbeat=Number.isFinite(heartbeat.seenAt)&&now()>=heartbeat.seenAt&&now()-heartbeat.seenAt<=onlineWindow;
-        return {success:true,...receipt,settings:{...settings,douyinEnabled:legacy?.enabled!==false},runWindowClosed,windowsOnline:online,latestHeartbeatAt:heartbeat.seenAt||null,
+        return {success:true,...receipt,dailyCompletionPolicy:'published_total',settings:{...settings,douyinEnabled:legacy?.enabled!==false},runWindowClosed,windowsOnline:online,latestHeartbeatAt:heartbeat.seenAt||null,
             windowsSupportsLinuxDiscovery:freshHeartbeat?heartbeat.supportsLinuxDiscovery===true:null,day:includeItems?{...today,itemRefs:itemRefs(day,now())}:today,
             manualRun:manual?{...view(manual,now()),...(includeItems?{itemRefs:itemRefs(manual,now())}:{})}:null,
             discoveryOwner:linuxDiscovery?'linux':'windows',discoveryReport:linuxDiscovery?await read(db,'linux_catalog_status'):null,
@@ -451,7 +520,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             // These IDs are hints only; the station must still revalidate each claim.
             const runs=[await read(tx,dailyId(result.day)),await latestManual(tx)];
             result.reservedDownloads=runs.filter(r=>r?.state==='running').flatMap(r=>Object.values(r.slots||{})
-                .filter(s=>s.platform==='youtube'&&s.phase==='reserved').map(s=>s.source));
+                .filter(s=>s.platform==='youtube'&&s.phase==='reserved'&&!reservedDownloadExpired(r,s,now())).map(s=>s.source));
         }
         return result;
     }
@@ -469,6 +538,14 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             const h=await read(tx,'daily_windows')||{};
             balance(run,h.ready===true&&now()-h.seenAt<=onlineWindow,h,now());
             await put(tx,run.runId||dailyId(run.date),run);
+        }else if(totalFirst(run)){
+            const slot=run.slots[key];
+            if(reservedDownloadExpired(run,slot,now()))return false;
+            // Seeing the same stalled state every five minutes is not progress.
+            if(phase==='download_submitted'&&!slot.downloadPhase || phase==='downloading'&&slot.downloadPhase!=='downloading'){
+                Object.assign(slot,{downloadPhase:phase,downloadProgressAt:now()});
+                await put(tx,run.runId||dailyId(run.date),run);
+            }
         }
         return true;
     }
@@ -478,19 +555,29 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const manual=await latestManual(tx);
         const managed=settings.revision>0||(platform==='youtube'&&requireManagedYouTube);
         const grant=(permitted,runId)=>({dailyManaged:managed,permitted:!managed||permitted,day:runId});
+        const liveSlot=run=>{const item=run.slots[k];return item && item.phase!=='released' &&
+            !reservedDownloadExpired(run,item,now()) && (platform!=='youtube'||item.phase!=='reserved'||online);};
         if(platform==='youtube'){
             const receipt=await uploadReceipt(tx,source);
-            if(receipt && await lateUploadRun(tx,receipt,settings))return grant(true,receipt.date);
+            if(receipt){
+                if(await lateUploadRun(tx,receipt,settings))return grant(true,receipt.date);
+                // Once signed, late commits must keep their original run, including
+                // when a different scheduled or manual batch is accepting claims.
+                const owner=receipt.date===manual?.runId?manual:receipt.date===day.date&&now()<closeAt(day.date)?day:null;
+                return grant(!!(owner?.state==='running'&&liveSlot(owner)),receipt.date);
+            }
         }
-        const liveSlot=item=>item && item.phase!=='released' && (platform!=='youtube'||item.phase!=='reserved'||online);
-        if(manual?.state==='running' && liveSlot(manual.slots[k]))return grant(true,manual.runId);
-        if(day.state==='running' && now()<closeAt(day.date) && liveSlot(day.slots[k]))return grant(true,day.date);
+        if(manual?.state==='running' && liveSlot(manual))return grant(true,manual.runId);
+        if(day.state==='running' && now()<closeAt(day.date) && liveSlot(day))return grant(true,day.date);
+        if(platform==='youtube' && day.state==='running' && now()<closeAt(day.date) && totalFirst(day) &&
+            (day.slots[k]?.phase==='released'||reservedDownloadExpired(day,day.slots[k],now())))
+            return grant(false,day.date);
         const admit=async({day,settings,online,heartbeat})=>{
             if(day.slots[k])return day.slots[k].phase!=='released';
             if(!settings.enabled||day.state!=='running'||platform==='youtube'&&!online)return false;
             if(platform==='douyin'&&!await allowsDouyin(tx,day))return false;
             if(platform==='youtube' && heartbeat.scanned){
-                const pending=Object.values(day.slots).filter(s=>s.platform===platform && ['reserved','uploading'].includes(s.phase)).length;
+                const pending=Object.values(day.slots).filter(s=>pendingCandidate(day,s,now())).length;
                 if(pending>=heartbeat.available)return false;
             }
             const used=balance(day,online,heartbeat,now());
@@ -537,7 +624,7 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const slot=run?.slots?.[slotKey('youtube',receipt.source)];
         // Renew only an upload that already received a signature, not a
         // directory entry or a previously unclaimed candidate.
-        return run?.youtubePublicationTarget && ['settled','completed','exhausted'].includes(run.state) &&
+        return run && (totalFirst(run)||run.youtubePublicationTarget) && ['settled','completed','exhausted'].includes(run.state) &&
             slot?.source===receipt.source && slot.phase==='uploading'?run:null;
     }
     async function uploadPermit(tx,id,commit) {
@@ -560,13 +647,18 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const mark=({day})=>{
             const item=day.slots[slotKey('youtube',id)];
             if(!item||!['reserved','uploading'].includes(item.phase))return false;
-            if(uploadStalled(day,item,now()) && !remainingByPlatform(day,activeUsed(view(day,now())),true).youtube)return false;
+            if(uploadStalled(day,item,now())){
+                const used=activeUsed(view(day,now()));
+                if(totalFirst(day)){
+                    if(sum(used)>=sum(day.goal))return false;
+                }else if(!remainingByPlatform(day,used,true).youtube)return false;
+            }
             item.uploadRequestedAt=item.uploadRequestedAt||(item.phase==='uploading'?item.reservedAt:now())||now();
             item.phase='uploading';return true;
         };
-        const {day,result}=manual?.state==='running' && manual.slots[slotKey('youtube',id)]
+        const {day,result}=manual?.state==='running' && (!receipt||receipt.date===manual.runId) && manual.slots[slotKey('youtube',id)]
             ? await changeManual(tx,manual.runId,mark) : await change(tx,{mutate:mark});
-        if(!result)throw failure('DAILY_SLOT_REQUIRED','此作品尚未取得上传名额');
+        if(!result || receipt&&receipt.date!==(day.runId||day.date))throw failure('DAILY_SLOT_REQUIRED','此作品尚未取得上传名额');
         const runId=day.runId||day.date;
         await put(tx,lock,{date:runId,source:id,firstRequestedAt:receipt?.firstRequestedAt||now(),lastRequestedAt:now()});
         return runId;
@@ -591,7 +683,19 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         const {completed,published,inFlight,targetCompleted,shortfall}=view(day,now());
         day.settlement={completed,published,inFlight,targetCompleted,shortfall};
     }
-    async function progress(tx,date,platform,source,phase,videoId,published) {
+    // Call from the same transaction as publication and progress(). An older
+    // upload can finish after its replacement; only the first publication of
+    // a source may consume the remaining shared budget.
+    async function canPublish(tx,date,platform,source,videoId){
+        if(!date||isManualRun(date))return true;
+        const day=await read(tx,dailyId(date));
+        if(!day||!totalFirst(day))return true;
+        const slot=day.slots[slotKey(platform,source)];
+        if(!slot||slot.phase==='released'||(slot.videoId&&slot.videoId!==videoId))return false;
+        if(slot.phase==='verified'&&slot.published===true)return slot.videoId===videoId;
+        return view(day,now()).shortfall>0;
+    }
+    async function progress(tx,date,platform,source,phase,videoId,published,checkTaskId) {
         if(!date)return;
         const mark=({day})=>{
             const k=slotKey(platform,source),item=day.slots[k];
@@ -599,19 +703,23 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
             if(item.phase==='verified'){
                 // A successful classification retry can publish an already
                 // verified video, but never overwrite its source or FileId.
-                if(day.youtubePublicationTarget&&platform==='youtube'&&phase==='verified'&&published===true&&
+                if((totalFirst(day)||day.youtubePublicationTarget&&platform==='youtube')&&phase==='verified'&&published===true&&
                     item.published!==true&&item.videoId===videoId){
                     item.published=true;item.updatedAt=now();
                 }
                 return;
             }
             if(phase==='released'){
-                if(day.youtubePublicationTarget && platform==='youtube'){
+                if((totalFirst(day)||day.youtubePublicationTarget) && platform==='youtube'){
                     day.releasedYoutubeAttempts=(day.releasedYoutubeAttempts||0)+1;
                     item.phase='released';item.updatedAt=now();item.published=false;
                 }else delete day.slots[k];
             }
-            else {item.phase=phase;item.videoId=videoId||'';item.updatedAt=now();if(phase==='verified' && typeof published==='boolean')item.published=published;}
+            else {
+                item.phase=phase;item.videoId=videoId||'';item.updatedAt=now();
+                if(phase==='checking'&&checkTaskId)item.checkTaskId=checkTaskId;
+                if(phase==='verified'&&typeof published==='boolean')item.published=published;
+            }
         };
         if(isManualRun(date)){
             const day=await read(tx,date);
@@ -624,13 +732,13 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
         }
         else {
             const day=await read(tx,dailyId(date));
-            if(day?.state==='settled'&&day.youtubePublicationTarget&&platform==='youtube'){
+            if(day?.state==='settled'&&(totalFirst(day)||day.youtubePublicationTarget&&platform==='youtube')){
                 if(!day.settlement)rememberSettlement(day);
                 mark({day});
                 await put(tx,dailyId(date),day);
             }else {
                 const changed=await change(tx,{date,mutate:mark});
-                if(changed.stored&&changed.day.state==='settled'&&changed.day.youtubePublicationTarget&&platform==='youtube'){
+                if(changed.stored&&changed.day.state==='settled'&&(totalFirst(changed.day)||changed.day.youtubePublicationTarget&&platform==='youtube')){
                     mark({day:changed.day});
                     await put(tx,dailyId(date),changed.day);
                 }
@@ -661,6 +769,6 @@ function createDailyPlan({db,now,optional,sendShortfall,requireManagedYouTube=fa
                 await put(tx,id,{...day,notice:outcome,deliveryHash:'',retryAt:now()+900000});
         });
     }
-    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reportDownload,reserve,uploadPermit,uploadReceipt,progress,notify,read,view,discoveryReport,allowsDouyin};
+    return {context,change,start,latestManual,changeManual,discoveryRun,catalogDemand,status,save,heartbeat,reportDownload,reserve,uploadPermit,uploadReceipt,canPublish,progress,notify,read,view,discoveryReport,allowsDouyin};
 }
 module.exports={createDailyPlan,dateAt,clockAt,closeAt,view,balance,isManualRun};
